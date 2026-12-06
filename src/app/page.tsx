@@ -1,14 +1,17 @@
+import { redirect } from "next/navigation";
 import { db } from "@/db";
-import { events, tables, photos } from "@/db/schema";
-import { eq, desc, sql } from "drizzle-orm";
-import { parseMomentsConfig } from "@/lib/moments";
+import { events } from "@/db/schema";
+import { desc } from "drizzle-orm";
 import { getAdminSession } from "@/lib/auth";
 import { AdminLoginClient } from "./AdminLoginClient";
-import { HostAdminClient } from "@/app/e/[slug]/admin/HostAdminClient";
 
 export const dynamic = "force-dynamic";
 
-/** Root of the app: Host login, or the admin panel of the flagship Event once signed in. */
+/**
+ * Root of the app: Host login. Once signed in, the Host is sent to the single
+ * admin panel at /e/[slug]/admin of the flagship Event, so there is only one
+ * place that loads admin data.
+ */
 export default async function HomePage() {
   const session = await getAdminSession();
 
@@ -29,60 +32,5 @@ export default async function HomePage() {
     );
   }
 
-  // Fetch tables and photos
-  const allTables = await db.select().from(tables).where(eq(tables.eventId, event.id));
-  const allPhotos = await db
-    .select({
-      id: photos.id,
-      url: photos.url,
-      guestName: photos.guestName,
-      message: photos.message,
-      status: photos.status,
-      moment: photos.moment,
-      createdAt: photos.createdAt,
-      tableId: photos.tableId,
-      tableIdentifier: tables.identifier,
-      likeCount: sql<number>`(SELECT COUNT(*) FROM photo_likes WHERE photo_likes.photo_id = ${photos.id})`.mapWith(Number),
-      commentCount: sql<number>`(SELECT COUNT(*) FROM photo_comments WHERE photo_comments.photo_id = ${photos.id})`.mapWith(Number),
-    })
-    .from(photos)
-    .leftJoin(tables, eq(photos.tableId, tables.id))
-    .where(eq(photos.eventId, event.id))
-    .orderBy(desc(photos.createdAt));
-
-  const formattedPhotos = allPhotos.map((p) => ({
-    id: p.id,
-    url: p.url,
-    guestName: p.guestName,
-    message: p.message,
-    status: p.status,
-    moment: p.moment,
-    createdAt: p.createdAt ? new Date(p.createdAt).getTime() : 0,
-    tableId: p.tableId,
-    tableIdentifier: p.tableIdentifier,
-    likeCount: p.likeCount || 0,
-    commentCount: p.commentCount || 0,
-  }));
-
-  return (
-    <div className="min-h-screen bg-white text-gray-900 pb-16 px-3 sm:px-6 lg:px-8 max-w-6xl mx-auto w-full">
-      <HostAdminClient
-        event={{
-          id: event.id,
-          slug: event.slug,
-          title: event.title,
-          hostKey: event.hostKey,
-          moderationPolicy: event.moderationPolicy,
-          uploadDeadline: event.uploadDeadline ? new Date(event.uploadDeadline).toISOString() : null,
-          isUploadClosed: event.isUploadClosed,
-        }}
-        initialTables={allTables}
-        initialPhotos={formattedPhotos}
-        initialMoments={parseMomentsConfig(event.momentsConfig)}
-        initialAuthorized={true}
-        providedKey={event.hostKey}
-        loggedUser={session.username}
-      />
-    </div>
-  );
+  redirect(`/e/${event.slug}/admin`);
 }
