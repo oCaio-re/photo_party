@@ -329,7 +329,7 @@ export function GuestUploadModal({
         onUploadComplete();
       }
     } catch (err: unknown) {
-      setErrorMessage(err instanceof Error ? err.message : "Falha ao enviar a foto. Tente novamente.");
+      setErrorMessage(err instanceof Error && err.message ? err.message : "Falha ao enviar a foto. Tente novamente.");
     } finally {
       setIsUploading(false);
     }
