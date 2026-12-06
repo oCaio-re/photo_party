@@ -60,7 +60,7 @@ h1, h2, h3, h4, .font-serif, .font-heading {
   background: #b86a76;
 }
 
-/* Print styling for Table Cards: one card per A4 page, nothing else printed */
+/* Print styling for Table Cards: one A5 card centered per A4 page, nothing else printed */
 /* Rendered off-screen (not display:none) so the QR images are decoded ahead of printing */
 .print-root {
   position: fixed;
@@ -105,15 +105,9 @@ h1, h2, h3, h4, .font-serif, .font-heading {
   .print-page:last-child {
     break-after: auto;
   }
-  .print-card {
-    width: 140mm;
-    height: 200mm;
-    padding: 14mm 12mm;
-    box-shadow: none !important;
-  }
-  .print-qr {
-    width: 85mm;
-    height: 85mm;
+  /* Light cut guide around each A5 card */
+  .print-page > * {
+    outline: 0.2mm dashed #d9c3c6;
   }
   .no-print {
     display: none !important;
