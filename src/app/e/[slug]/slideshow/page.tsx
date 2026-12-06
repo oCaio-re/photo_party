@@ -1,4 +1,6 @@
 import { notFound } from "next/navigation";
+import { headers } from "next/headers";
+import { originFromHeaders } from "@/lib/public-origin";
 import { db } from "@/db";
 import { events } from "@/db/schema";
 import { eq } from "drizzle-orm";
@@ -43,7 +45,7 @@ export default async function SlideshowPage({ params }: SlideshowPageProps) {
   }));
 
   // Generate generic event QR code for the corner
-  const baseUrl = process.env.NEXT_PUBLIC_APP_URL || `http://localhost:3000`;
+  const baseUrl = originFromHeaders(await headers());
   const eventUrl = `${baseUrl}/e/${event.slug}`;
   const qrCodeDataUrl = await generateQrCodeDataUrl(eventUrl);
 

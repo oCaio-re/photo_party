@@ -1,4 +1,6 @@
 import { notFound } from "next/navigation";
+import { headers } from "next/headers";
+import { originFromHeaders } from "@/lib/public-origin";
 import { db } from "@/db";
 import { events, tables, photos } from "@/db/schema";
 import { eq, and, asc, sql } from "drizzle-orm";
@@ -39,7 +41,7 @@ export default async function GuestbookPage({ params }: GuestbookPageProps) {
     .where(and(eq(photos.eventId, event.id), eq(photos.status, "approved")))
     .orderBy(asc(photos.createdAt));
 
-  const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
+  const baseUrl = originFromHeaders(await headers());
   const eventUrl = `${baseUrl}/e/${event.slug}`;
   const eventQrCodeUrl = await generateQrCodeDataUrl(eventUrl);
 

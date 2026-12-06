@@ -4,6 +4,9 @@ import { events, tables, photos } from "@/db/schema";
 import { eq, desc, sql } from "drizzle-orm";
 import { parseMomentsConfig } from "@/lib/moments";
 import { getAdminSession } from "@/lib/auth";
+import { headers } from "next/headers";
+import { generateQrCodeDataUrl } from "@/lib/qrcode";
+import { originFromHeaders, tableGuestUrl } from "@/lib/public-origin";
 import { HostAdminClient } from "./HostAdminClient";
 
 export const dynamic = "force-dynamic";
@@ -33,7 +36,28 @@ export default async function AdminPage({ params, searchParams }: AdminPageProps
   }
 
   // Initial data
-  const allTables = await db.select().from(tables).where(eq(tables.eventId, event.id));
+  // QR codes are generated from the current public origin on every load rather
+  // than trusting the stored image, which may be missing (default tables) or
+  // encode whatever host created it (localhost, a preview deploy).
+  const origin = originFromHeaders(await headers());
+  const tableRows = await db.select().from(tables).where(eq(tables.eventId, event.id));
+  const allTables = await Promise.all(
+    tableRows
+      .sort(
+        (a, b) =>
+          a.createdAt.getTime() - b.createdAt.getTime() ||
+          a.identifier.localeCompare(b.identifier, "pt", { numeric: true, sensitivity: "base" })
+      )
+      .map(async (t) => {
+        const guestUrl = tableGuestUrl(origin, event.slug, t.id);
+        return {
+          id: t.id,
+          identifier: t.identifier,
+          guestUrl,
+          qrCodeDataUrl: await generateQrCodeDataUrl(guestUrl),
+        };
+      })
+  );
   const allPhotos = await db
     .select({
       id: photos.id,

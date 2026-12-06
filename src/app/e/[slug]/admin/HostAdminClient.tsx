@@ -257,7 +257,7 @@ export function HostAdminClient({
           hostKey={event.hostKey}
           eventTitle={event.title}
           tables={tables}
-          onTablesCreated={(created) => setTables((prev) => [...prev, ...created])}
+          onTablesChange={setTables}
         />
       )}
 

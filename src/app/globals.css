@@ -60,18 +60,63 @@ h1, h2, h3, h4, .font-serif, .font-heading {
   background: #b86a76;
 }
 
-/* Print styling for Table Cards */
+/* Print styling for Table Cards: one card per A4 page, nothing else printed */
+/* Rendered off-screen (not display:none) so the QR images are decoded ahead of printing */
+.print-root {
+  position: fixed;
+  top: 0;
+  left: -100000px;
+  width: 210mm;
+  pointer-events: none;
+}
+
 @media print {
+  @page {
+    size: A4 portrait;
+    margin: 0;
+  }
+  html,
   body {
     background: white !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+  body > *:not(.print-root) {
+    display: none !important;
+  }
+  .print-root {
+    display: block !important;
+    position: static !important;
+    left: auto !important;
+    width: auto !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .print-page {
+    width: 210mm;
+    height: 297mm;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    break-after: page;
+    break-inside: avoid;
+    overflow: hidden;
+  }
+  .print-page:last-child {
+    break-after: auto;
+  }
+  .print-card {
+    width: 140mm;
+    height: 200mm;
+    padding: 14mm 12mm;
+    box-shadow: none !important;
+  }
+  .print-qr {
+    width: 85mm;
+    height: 85mm;
   }
   .no-print {
     display: none !important;
-  }
-  .print-page {
-    page-break-after: always;
-    box-shadow: none !important;
-    border: 1px dashed #cb7d87 !important;
   }
 }
 
