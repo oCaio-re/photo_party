@@ -353,7 +353,7 @@ export function SlideshowClient({
       )}
 
       {/* Main Slideshow Center View */}
-      <div className="flex-1 relative flex items-center justify-center p-6 overflow-hidden">
+      <div className="flex-1 relative flex items-center justify-center px-4 pb-4 overflow-hidden">
         {photos.length === 0 ? (
           <div className="text-center bg-black/40 backdrop-blur-md p-10 rounded-3xl border border-[#cb7d87]/30 max-w-md">
             <Sparkles className="w-12 h-12 text-[#ebca90] mx-auto mb-3" />
@@ -363,7 +363,7 @@ export function SlideshowClient({
             </p>
           </div>
         ) : (
-          <div className="relative max-h-[82vh] max-w-[90vw] flex flex-col items-center justify-center transition-all duration-700">
+          <div className="relative flex flex-col items-center justify-center transition-all duration-700">
             {/* Main Photo or Video with soft shadow, frame and like badge */}
             <div className="relative">
               {currentPhoto.mediaType === "video" ? (
@@ -374,7 +374,7 @@ export function SlideshowClient({
                   loop
                   muted
                   playsInline
-                  className="max-h-[72vh] w-auto object-contain rounded-2xl shadow-2xl border border-white/20 transition-opacity duration-500 animate-fade-in"
+                  className="block max-h-[calc(100dvh-6.5rem)] max-w-[calc(100vw-2rem)] w-auto h-auto object-contain rounded-2xl shadow-2xl border border-white/20 transition-opacity duration-500 animate-fade-in"
                 />
               ) : (
                 /* eslint-disable-next-line @next/next/no-img-element */
@@ -382,7 +382,7 @@ export function SlideshowClient({
                   key={currentPhoto.id}
                   src={currentPhoto.url}
                   alt={currentPhoto.guestName || "Foto do Casamento"}
-                  className="max-h-[72vh] w-auto object-contain rounded-2xl shadow-2xl border border-white/20 transition-opacity duration-500 animate-fade-in"
+                  className="block max-h-[calc(100dvh-6.5rem)] max-w-[calc(100vw-2rem)] w-auto h-auto object-contain rounded-2xl shadow-2xl border border-white/20 transition-opacity duration-500 animate-fade-in"
                 />
               )}
 
@@ -395,28 +395,28 @@ export function SlideshowClient({
                   </span>
                 </div>
               )}
-            </div>
 
-            {/* Dedication and Table Badge Banner */}
-            {(currentPhoto.tableIdentifier || currentPhoto.guestName || currentPhoto.message) && (
-              <div className="mt-4 bg-black/65 backdrop-blur-md px-6 py-2.5 rounded-full border border-white/15 flex items-center gap-3 shadow-lg z-20 animate-fade-in">
-                {currentPhoto.tableIdentifier && (
-                  <span className="bg-[#cb7d87] text-white text-xs font-semibold px-3 py-0.5 rounded-full">
-                    {currentPhoto.tableIdentifier}
-                  </span>
-                )}
-                {currentPhoto.guestName && (
-                  <span className="font-serif text-base text-white font-medium">
-                    {currentPhoto.guestName}
-                  </span>
-                )}
-                {currentPhoto.message && (
-                  <span className="text-xs text-[#ebca90] italic">
-                    &ldquo;{currentPhoto.message}&rdquo;
-                  </span>
-                )}
-              </div>
-            )}
+              {/* Dedication and Table Badge Banner */}
+              {(currentPhoto.tableIdentifier || currentPhoto.guestName || currentPhoto.message) && (
+                <div className="absolute bottom-4 left-1/2 -translate-x-1/2 max-w-[calc(100%-2rem)] bg-black/65 backdrop-blur-md px-6 py-2.5 rounded-full border border-white/15 flex items-center gap-3 shadow-lg z-20 animate-fade-in">
+                  {currentPhoto.tableIdentifier && (
+                    <span className="bg-[#cb7d87] text-white text-xs font-semibold px-3 py-0.5 rounded-full shrink-0">
+                      {currentPhoto.tableIdentifier}
+                    </span>
+                  )}
+                  {currentPhoto.guestName && (
+                    <span className="font-serif text-base text-white font-medium shrink-0">
+                      {currentPhoto.guestName}
+                    </span>
+                  )}
+                  {currentPhoto.message && (
+                    <span className="text-xs text-[#ebca90] italic truncate">
+                      &ldquo;{currentPhoto.message}&rdquo;
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
         )}
 
