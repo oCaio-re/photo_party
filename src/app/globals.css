@@ -60,7 +60,8 @@ h1, h2, h3, h4, .font-serif, .font-heading {
   background: #b86a76;
 }
 
-/* Print styling for Table Cards: one A5 card centered per A4 page, nothing else printed */
+/* Print styling for Table Cards: 1 to 3 cards per A4 sheet, nothing else printed. The sheet
+   orientation (@page size) and the card scale are set inline by TableCardsPrinter. */
 /* Rendered off-screen (not display:none) so the QR images are decoded ahead of printing */
 .print-root {
   position: fixed;
@@ -71,10 +72,6 @@ h1, h2, h3, h4, .font-serif, .font-heading {
 }
 
 @media print {
-  @page {
-    size: A4 portrait;
-    margin: 0;
-  }
   html,
   body {
     background: white !important;
@@ -93,8 +90,6 @@ h1, h2, h3, h4, .font-serif, .font-heading {
     print-color-adjust: exact;
   }
   .print-page {
-    width: 210mm;
-    height: 297mm;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -105,9 +100,9 @@ h1, h2, h3, h4, .font-serif, .font-heading {
   .print-page:last-child {
     break-after: auto;
   }
-  /* Light cut guide around each A5 card */
-  .print-page > * {
-    outline: 0.2mm dashed #d9c3c6;
+  /* Dotted cut guides along the card borders, across the whole sheet */
+  .cut-line {
+    position: absolute;
   }
   .no-print {
     display: none !important;
