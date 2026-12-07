@@ -14,9 +14,10 @@ import {
   ChevronUp,
   SlidersHorizontal,
 } from "lucide-react";
-import { compressImage } from "@/lib/client-compress";
+import { DISPLAY_MAX_DIMENSION, DISPLAY_QUALITY, canvasToBlob, filteredCopy, loadPhotoCanvas } from "@/lib/client-compress";
+import { DEFAULT_PHOTO_FILTER, PHOTO_FILTERS, type PhotoFilterId } from "@/lib/photo-filters";
 import { Dialog } from "@/components/ui/Dialog";
-import { uploadMedia } from "@/lib/client-upload";
+import { abortStagedUpload, stageUpload, uploadMedia } from "@/lib/client-upload";
 import { ensureGuestSessionId, rememberMyPhoto, useGuestIdentity } from "@/hooks/useGuestIdentity";
 import {
   WeddingMomentConfig,
@@ -62,22 +63,63 @@ export function GuestUploadModal({
   const [file, setFile] = useState<File | null>(null);
   const [isVideo, setIsVideo] = useState(false);
   const [videoDuration, setVideoDuration] = useState<number>(0);
-  const [useVintagePreset, setUseVintagePreset] = useState(true);
 
-  // Initial preview URL before compression finishes
+  // Preview shown before processing finishes, and the preview of a Video Clip
   const [initialPreviewUrl, setInitialPreviewUrl] = useState<string | null>(null);
+  const [videoBlob, setVideoBlob] = useState<Blob | null>(null);
 
-  // Vintage processed version
-  const [vintageBlob, setVintageBlob] = useState<Blob | null>(null);
-  const [vintagePreviewUrl, setVintagePreviewUrl] = useState<string | null>(null);
+  // Photos: decoded once into a base canvas; each Photo Filter is rendered from it on demand
+  // and kept, so switching back and forth is instant. "original" is the unfiltered photo.
+  const baseCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [canFilter, setCanFilter] = useState(false);
+  const [selectedFilter, setSelectedFilter] = useState<PhotoFilterId>(DEFAULT_PHOTO_FILTER);
+  const [renders, setRenders] = useState<Partial<Record<PhotoFilterId, { blob: Blob; url: string }>>>({});
+  const rendersRef = useRef(renders);
+  const [filterThumbs, setFilterThumbs] = useState<Partial<Record<PhotoFilterId, string>>>({});
+  // Bumped on every new pick, so renders of a previous photo are dropped
+  const pickTokenRef = useRef(0);
+  const objectUrlsRef = useRef<string[]>([]);
 
-  // Raw original processed version
-  const [rawBlob, setRawBlob] = useState<Blob | null>(null);
-  const [rawPreviewUrl, setRawPreviewUrl] = useState<string | null>(null);
+  const trackUrl = (url: string) => {
+    objectUrlsRef.current.push(url);
+    return url;
+  };
+  const storeRender = (filterId: PhotoFilterId, blob: Blob) => {
+    const next = { ...rendersRef.current, [filterId]: { blob, url: trackUrl(URL.createObjectURL(blob)) } };
+    rendersRef.current = next;
+    setRenders(next);
+  };
 
-  const displayPreviewUrl =
-    (useVintagePreset ? vintagePreviewUrl : rawPreviewUrl) || initialPreviewUrl;
-  const activeBlob = useVintagePreset ? (vintageBlob || rawBlob) : (rawBlob || vintageBlob);
+  const renderFilter = async (filterId: PhotoFilterId, token = pickTokenRef.current) => {
+    const base = baseCanvasRef.current;
+    if (!base || rendersRef.current[filterId]) return;
+    // Let the "applying" state paint before the pixel work blocks the main thread
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    if (token !== pickTokenRef.current || rendersRef.current[filterId]) return;
+    // The filtered copy is only for display, so it is lighter than the unfiltered original
+    const blob =
+      filterId === "original"
+        ? await canvasToBlob(base)
+        : await canvasToBlob(filteredCopy(base, filterId, DISPLAY_MAX_DIMENSION), DISPLAY_QUALITY);
+    if (token !== pickTokenRef.current) return;
+    storeRender(filterId, blob);
+  };
+
+  // Uploads started before the Guest presses send (see stageUpload); cancelled if the
+  // Guest discards the photo or moves on to another filter
+  const stagedOriginalRef = useRef<Blob | null>(null);
+  const stagedFilteredRef = useRef<Blob | null>(null);
+  const abortSpeculativeUploads = () => {
+    abortStagedUpload(stagedOriginalRef.current);
+    abortStagedUpload(stagedFilteredRef.current);
+    stagedOriginalRef.current = null;
+    stagedFilteredRef.current = null;
+  };
+
+  const activeFilter: PhotoFilterId = canFilter ? selectedFilter : "original";
+  const activeBlob = isVideo ? videoBlob : renders[activeFilter]?.blob ?? null;
+  const displayPreviewUrl = (isVideo ? null : renders[activeFilter]?.url ?? renders.original?.url) || initialPreviewUrl;
+  const isApplyingFilter = Boolean(file) && !isVideo && canFilter && !renders[activeFilter];
 
   // Name typed in this form; until edited, it shows the name remembered on this device
   const { guestName: savedGuestName, setGuestName: saveGuestName } = useGuestIdentity();
@@ -145,19 +187,12 @@ export function GuestUploadModal({
   const galleryInputRef = useRef<HTMLInputElement>(null);
 
   const cleanupUrls = () => {
-    if (initialPreviewUrl) URL.revokeObjectURL(initialPreviewUrl);
-    if (vintagePreviewUrl) URL.revokeObjectURL(vintagePreviewUrl);
-    if (rawPreviewUrl) URL.revokeObjectURL(rawPreviewUrl);
+    objectUrlsRef.current.forEach((url) => URL.revokeObjectURL(url));
+    objectUrlsRef.current = [];
   };
 
-  // Revoke superseded object URLs (and the current ones on unmount)
-  useEffect(() => {
-    return () => {
-      if (initialPreviewUrl) URL.revokeObjectURL(initialPreviewUrl);
-      if (vintagePreviewUrl) URL.revokeObjectURL(vintagePreviewUrl);
-      if (rawPreviewUrl) URL.revokeObjectURL(rawPreviewUrl);
-    };
-  }, [initialPreviewUrl, vintagePreviewUrl, rawPreviewUrl]);
+  // Revoke every preview URL on unmount
+  useEffect(() => () => objectUrlsRef.current.forEach((url) => URL.revokeObjectURL(url)), []);
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const selectedFile = e.target.files?.[0];
@@ -165,17 +200,26 @@ export function GuestUploadModal({
     if (!selectedFile) return;
 
     cleanupUrls();
+    abortSpeculativeUploads();
+    const token = ++pickTokenRef.current;
+    baseCanvasRef.current = null;
+    rendersRef.current = {};
+    setRenders({});
+    setFilterThumbs({});
+    setCanFilter(false);
+    setVideoBlob(null);
     setErrorMessage(null);
     setSuccessMessage(null);
     setFile(selectedFile);
 
-    // Initial raw preview for instant responsiveness
-    const initUrl = URL.createObjectURL(selectedFile);
+    // Instant preview while the photo is processed
+    const initUrl = trackUrl(URL.createObjectURL(selectedFile));
     setInitialPreviewUrl(initUrl);
     setIsOpen(true);
 
     const isVid = selectedFile.type.startsWith("video/");
     if (isVid) {
+      setIsVideo(true);
       if (selectedFile.size > 15 * 1024 * 1024) {
         setErrorMessage("O vídeo selecionado ultrapassa o limite de 15MB. Por favor, escolha ou grave um clipe menor.");
         return;
@@ -192,12 +236,8 @@ export function GuestUploadModal({
           return;
         }
 
-        setIsVideo(true);
         setVideoDuration(dur);
-        setVintageBlob(selectedFile);
-        setRawBlob(selectedFile);
-        setVintagePreviewUrl(initUrl);
-        setRawPreviewUrl(initUrl);
+        setVideoBlob(selectedFile);
         return;
       } catch {
         setErrorMessage("Não foi possível carregar os metadados do vídeo. Verifique se o formato é válido.");
@@ -210,40 +250,54 @@ export function GuestUploadModal({
 
     try {
       setIsCompressing(true);
-      const [vintageResult, rawResult] = await Promise.all([
-        compressImage(selectedFile, { applyVintagePreset: true }),
-        compressImage(selectedFile, { applyVintagePreset: false }),
-      ]);
+      const base = await loadPhotoCanvas(selectedFile);
+      if (token !== pickTokenRef.current) return;
+      baseCanvasRef.current = base;
 
-      const vUrl = URL.createObjectURL(vintageResult.blob);
-      const rUrl = URL.createObjectURL(rawResult.blob);
+      // Small previews of every Photo Filter for the picker
+      const thumbBase = filteredCopy(base, "original", 200);
+      const thumbs: Partial<Record<PhotoFilterId, string>> = {};
+      for (const { id } of PHOTO_FILTERS) {
+        thumbs[id] = filteredCopy(thumbBase, id).toDataURL("image/jpeg", 0.8);
+      }
+      setFilterThumbs(thumbs);
 
-      setVintageBlob(vintageResult.blob);
-      setVintagePreviewUrl(vUrl);
-
-      setRawBlob(rawResult.blob);
-      setRawPreviewUrl(rUrl);
+      const originalBlob = await canvasToBlob(base);
+      if (token !== pickTokenRef.current) return;
+      storeRender("original", originalBlob);
+      setCanFilter(true);
+      // Start sending the unfiltered photo right away, while the Guest picks a filter and types
+      stagedOriginalRef.current = originalBlob;
+      stageUpload(slug, originalBlob, "original.webp", ensureGuestSessionId());
+      // Keeps the filter the Guest chose for their previous photo
+      await renderFilter(selectedFilter, token);
     } catch (err) {
-      console.warn("Client compression failed, using original file:", err);
-      setVintageBlob(selectedFile);
-      setVintagePreviewUrl(initUrl);
-      setRawBlob(selectedFile);
-      setRawPreviewUrl(initUrl);
+      console.warn("Client processing failed, sending the original file:", err);
+      if (token !== pickTokenRef.current) return;
+      baseCanvasRef.current = null;
+      setCanFilter(false);
+      const next = { original: { blob: selectedFile as Blob, url: initUrl } };
+      rendersRef.current = next;
+      setRenders(next);
     } finally {
-      setIsCompressing(false);
+      if (token === pickTokenRef.current) setIsCompressing(false);
     }
   };
 
   const resetForm = () => {
     cleanupUrls();
+    abortSpeculativeUploads();
+    pickTokenRef.current++;
+    baseCanvasRef.current = null;
+    rendersRef.current = {};
+    setRenders({});
+    setFilterThumbs({});
+    setCanFilter(false);
     setFile(null);
     setIsVideo(false);
     setVideoDuration(0);
     setInitialPreviewUrl(null);
-    setVintageBlob(null);
-    setVintagePreviewUrl(null);
-    setRawBlob(null);
-    setRawPreviewUrl(null);
+    setVideoBlob(null);
     setErrorMessage(null);
     setSuccessMessage(null);
     setUploadProgress(0);
@@ -284,6 +338,23 @@ export function GuestUploadModal({
     return () => window.removeEventListener("beforeunload", warn);
   }, [isUploading]);
 
+  // Once the Guest settles on a filter for a second, start sending that version too
+  const filteredBlob = !isVideo && activeFilter !== "original" ? renders[activeFilter]?.blob ?? null : null;
+  useEffect(() => {
+    // While sending, uploadMedia owns the uploads; once sent there is nothing left to stage
+    if (isUploading || successMessage) return;
+    if (stagedFilteredRef.current && stagedFilteredRef.current !== filteredBlob) {
+      abortStagedUpload(stagedFilteredRef.current);
+      stagedFilteredRef.current = null;
+    }
+    if (!filteredBlob) return;
+    const timer = setTimeout(() => {
+      stagedFilteredRef.current = filteredBlob;
+      stageUpload(slug, filteredBlob, "photo.webp", ensureGuestSessionId());
+    }, 1000);
+    return () => clearTimeout(timer);
+  }, [filteredBlob, isUploading, successMessage, slug]);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeBlob) {
@@ -304,6 +375,8 @@ export function GuestUploadModal({
       const data = await uploadMedia({
         slug,
         blob: activeBlob,
+        // The unfiltered photo goes along so the Host can download it without the filter
+        original: !isVideo && activeFilter !== "original" ? renders.original?.blob : null,
         filename: file?.name || (isVideo ? "clip.mp4" : "photo.webp"),
         guestSessionId: sId,
         fields: {
@@ -312,9 +385,14 @@ export function GuestUploadModal({
           moment: selectedMoment,
           guestName: guestName.trim(),
           message: message.trim(),
+          filter: isVideo ? null : activeFilter,
         },
         onProgress: (fraction) => setUploadProgress(Math.max(5, Math.round(fraction * 95))),
       });
+
+      // Published: the original may still be finishing in the background, keep it going
+      stagedOriginalRef.current = null;
+      stagedFilteredRef.current = null;
 
       // Record uploaded photo ID for instant local ownership tracking
       if (data.photo?.id) {
@@ -559,14 +637,58 @@ export function GuestUploadModal({
                               <Sparkles className="w-3.5 h-3.5 text-amber-300" />
                               {isCompressing
                                 ? "Otimizando foto..."
-                                : useVintagePreset
-                                ? "Visual analógico aplicado"
-                                : "Foto original"}
+                                : isApplyingFilter
+                                ? "Aplicando filtro..."
+                                : activeFilter === "original"
+                                ? "Foto original"
+                                : `Filtro ${PHOTO_FILTERS.find((f) => f.id === activeFilter)?.name}`}
                             </>
                           )}
                         </span>
                       </div>
                     </div>
+
+                    {/* Photo Filter picker: live thumbnails of the Guest's own photo */}
+                    {!isVideo && canFilter && (
+                      <div>
+                        <div className="flex items-baseline justify-between mb-1.5">
+                          <span className="text-[11px] font-semibold text-gray-700 uppercase tracking-wider">Filtro</span>
+                          <span className="text-[10px] text-gray-400">Os noivos também recebem a foto sem filtro</span>
+                        </div>
+                        <div role="radiogroup" aria-label="Filtro da foto" className="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1 scrollbar-none">
+                          {PHOTO_FILTERS.map(({ id, name }) => {
+                            const isSelected = activeFilter === id;
+                            return (
+                              <button
+                                key={id}
+                                type="button"
+                                role="radio"
+                                aria-checked={isSelected}
+                                onClick={() => {
+                                  setSelectedFilter(id);
+                                  void renderFilter(id);
+                                }}
+                                className="shrink-0 flex flex-col items-center gap-1 cursor-pointer group"
+                              >
+                                <span
+                                  className={`block w-16 h-16 rounded-xl overflow-hidden bg-gray-100 ring-2 ring-offset-1 transition-all ${
+                                    isSelected ? "ring-marsala-ink" : "ring-transparent group-hover:ring-gray-300"
+                                  }`}
+                                >
+                                  {filterThumbs[id] && (
+                                    /* eslint-disable-next-line @next/next/no-img-element */
+                                    <img src={filterThumbs[id]} alt="" className="w-full h-full object-cover" />
+                                  )}
+                                </span>
+                                <span className={`text-[11px] leading-none ${isSelected ? "font-semibold text-marsala-ink" : "text-gray-600"}`}>
+                                  {name}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
 
                     {/* Switch / Retake buttons */}
                     <div className="flex items-center justify-center gap-4 text-xs text-gray-500 pt-0.5">
@@ -609,36 +731,9 @@ export function GuestUploadModal({
                         </button>
                       </div>
 
-                      {/* Collapsible advanced options: Vintage Preset & Moment Picker */}
+                      {/* Collapsible advanced options: Moment Picker */}
                       {showAdvancedOptions && (
                         <div className="pt-3 mt-2.5 border-t border-[#cb7d87]/15 space-y-3 animate-fade-in">
-                          {/* Vintage filter toggle */}
-                          {!isVideo && (
-                            <div className="flex items-center justify-between text-xs">
-                              <span className="text-gray-600 font-medium">Estilo da Foto:</span>
-                              <div className="inline-flex items-center p-0.5 bg-white rounded-full border border-gray-200">
-                                <button
-                                  type="button"
-                                  onClick={() => setUseVintagePreset(true)}
-                                  className={`px-3 py-1 rounded-full text-xs font-medium cursor-pointer transition-all ${
-                                    useVintagePreset ? "bg-marsala-ink text-white" : "text-gray-600"
-                                  }`}
-                                >
-                                  ✨ Analógico
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setUseVintagePreset(false)}
-                                  className={`px-3 py-1 rounded-full text-xs font-medium cursor-pointer transition-all ${
-                                    !useVintagePreset ? "bg-gray-800 text-white" : "text-gray-600"
-                                  }`}
-                                >
-                                  Original
-                                </button>
-                              </div>
-                            </div>
-                          )}
-
                           {/* Wedding Moment Selector */}
                           <div>
                             <span className="block text-[11px] font-semibold text-gray-700 uppercase tracking-wider mb-1.5">
@@ -800,6 +895,8 @@ export function GuestUploadModal({
                     >
                       {isUploading ? (
                         <span>Enviando…</span>
+                      ) : isCompressing || isApplyingFilter ? (
+                        <span>Preparando a foto…</span>
                       ) : !activeBlob ? (
                         <span>Escolha uma foto ou vídeo</span>
                       ) : (

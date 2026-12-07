@@ -59,6 +59,10 @@ export const photos = pgTable("photos", {
   mediaType: text("media_type").notNull().default("photo"),
   storagePath: text("storage_path").notNull(),
   url: text("url").notNull(),
+  // Unfiltered copy of a filtered Photo, used for the Host's download (null when no filter was applied)
+  originalStoragePath: text("original_storage_path"),
+  // Photo Filter the Guest picked (see lib/photo-filters)
+  filter: text("filter"),
   status: text("status", {
     enum: ["approved", "pending", "hidden"],
   })

@@ -47,7 +47,7 @@ export function BundleTab({ slug, hostKey }: BundleTabProps) {
 
       <h3 className="text-xl sm:text-2xl font-bold tracking-tight text-gray-900">Exportar Photo Bundle (.ZIP)</h3>
       <p className="text-xs text-gray-500 mt-2 mb-6 max-w-md mx-auto leading-relaxed">
-        Faça o download de todas as <strong>{info ? info.totalPhotos : "…"} fotos aprovadas</strong> do casamento. As fotos vêm organizadas com o nome da mesa e o autor, acompanhadas de um documento de texto com todas as dedicatórias dos convidados. Perfeito para arquivar nos seus 2TB do <strong>Google Drive</strong>!
+        Faça o download de todas as <strong>{info ? info.totalPhotos : "…"} fotos aprovadas</strong> do casamento. As fotos vêm <strong>sem os filtros</strong> que os convidados escolheram, organizadas com o nome da mesa e o autor, acompanhadas de um documento de texto com todas as dedicatórias dos convidados. Perfeito para arquivar nos seus 2TB do <strong>Google Drive</strong>!
       </p>
 
       {loadError && <p className="text-xs text-red-600 bg-red-50 p-2.5 rounded-xl mb-4">{loadError}</p>}

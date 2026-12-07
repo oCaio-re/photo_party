@@ -102,6 +102,7 @@ export async function DELETE(
     try {
       const storage = getStorageProvider();
       await storage.deleteFile(photo.storagePath);
+      if (photo.originalStoragePath) await storage.deleteFile(photo.originalStoragePath);
     } catch (e) {
       console.warn("Storage deletion warning:", e);
     }

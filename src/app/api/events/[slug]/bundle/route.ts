@@ -45,6 +45,7 @@ export async function GET(
       .select({
         id: photos.id,
         storagePath: photos.storagePath,
+        originalStoragePath: photos.originalStoragePath,
         guestName: photos.guestName,
         message: photos.message,
         createdAt: photos.createdAt,
@@ -95,8 +96,10 @@ export async function GET(
         let index = offset + 1;
         for (const item of partPhotos) {
           try {
-            const stream = await storage.getFileStream(item.storagePath);
-            const ext = item.storagePath.split(".").pop() || "jpg";
+            // The Guest's unfiltered original when there is one, else the published file
+            const filePath = item.originalStoragePath || item.storagePath;
+            const stream = await storage.getFileStream(filePath);
+            const ext = filePath.split(".").pop() || "jpg";
             const tableClean = (item.tableIdentifier || "Geral").replace(/[^a-zA-Z0-9_-]/g, "_");
             const nameClean = (item.guestName || "Anonimo").replace(/[^a-zA-Z0-9_-]/g, "_");
             const entryName = `fotos/${tableClean}_${nameClean}_${index.toString().padStart(4, "0")}.${ext}`;
@@ -104,7 +107,7 @@ export async function GET(
             archive.append(stream, { name: entryName });
             await entryWritten;
           } catch (fileErr) {
-            console.warn(`Could not read file for bundle: ${item.storagePath}`, fileErr);
+            console.warn(`Could not read file for bundle: ${item.originalStoragePath || item.storagePath}`, fileErr);
           }
           index++;
         }

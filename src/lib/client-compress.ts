@@ -1,157 +1,95 @@
-/**
- * Client-side image compression and normalization.
- * Downscales images proportionally to a maximum dimension of 2048px
- * and compresses them to WebP (or high-quality JPEG) at ~85% quality.
- * Reduces 15MB-25MB mobile photos to ~400KB-700KB in milliseconds.
- */
-export interface CompressOptions {
-  maxDimension?: number;
-  quality?: number;
-  applyVintagePreset?: boolean;
-}
+import { applyPhotoFilter, type PhotoFilterId } from "./photo-filters";
 
 /**
- * Applies an authentic vintage analog film preset to a canvas.
- * Adds warm golden undertones, matte lifted shadows, subtle 35mm film grain,
- * and a soft optical disposable camera lens vignette.
+ * Client-side image normalization: phone photos (15-25MB) are downscaled and re-encoded
+ * as WebP (JPEG where the browser can't encode WebP) before upload.
+ * - The unfiltered original (the Host's download): 2048px at 85%, ~400-700KB.
+ * - The filtered copy shown in the gallery and on the big screen: 1920px at 80%, ~250-400KB.
  */
-export function applyVintageFilmPreset(ctx: CanvasRenderingContext2D, width: number, height: number): void {
-  const imgData = ctx.getImageData(0, 0, width, height);
-  const data = imgData.data;
-  const len = data.length;
 
-  for (let i = 0; i < len; i += 4) {
-    let r = data[i];
-    let g = data[i + 1];
-    let b = data[i + 2];
+const DEFAULT_MAX_DIMENSION = 2048;
+const DEFAULT_QUALITY = 0.85;
+export const DISPLAY_MAX_DIMENSION = 1920;
+export const DISPLAY_QUALITY = 0.8;
 
-    // Warm golden analog color shift
-    r = r * 1.07 + 10;
-    g = g * 1.02 + 5;
-    b = b * 0.90 + 2;
-
-    // Matte shadows (lift blacks slightly)
-    if (r < 60) r += (60 - r) * 0.22;
-    if (g < 60) g += (60 - g) * 0.22;
-    if (b < 60) b += (60 - b) * 0.20;
-
-    // Organic film grain
-    const grain = (Math.random() - 0.5) * 12;
-    data[i] = Math.min(255, Math.max(0, r + grain));
-    data[i + 1] = Math.min(255, Math.max(0, g + grain));
-    data[i + 2] = Math.min(255, Math.max(0, b + grain));
+let webpEncodeSupported: boolean | null = null;
+/** Safari can't encode WebP: asking for it there wastes a slow PNG encode before the JPEG one. */
+function canEncodeWebp(): boolean {
+  if (webpEncodeSupported === null) {
+    const probe = document.createElement("canvas");
+    probe.width = probe.height = 1;
+    webpEncodeSupported = probe.toDataURL("image/webp").startsWith("data:image/webp");
   }
-
-  ctx.putImageData(imgData, 0, 0);
-
-  // Soft optical lens vignette
-  const radius = Math.sqrt(Math.pow(width / 2, 2) + Math.pow(height / 2, 2));
-  const vignette = ctx.createRadialGradient(
-    width / 2,
-    height / 2,
-    radius * 0.45,
-    width / 2,
-    height / 2,
-    radius
-  );
-  vignette.addColorStop(0, "rgba(0, 0, 0, 0)");
-  vignette.addColorStop(0.75, "rgba(30, 20, 10, 0.07)");
-  vignette.addColorStop(1, "rgba(40, 25, 15, 0.25)");
-
-  ctx.save();
-  ctx.globalCompositeOperation = "source-over";
-  ctx.fillStyle = vignette;
-  ctx.fillRect(0, 0, width, height);
-  ctx.restore();
+  return webpEncodeSupported;
 }
 
-/**
- * Client-side image compression and normalization.
- * Downscales images proportionally to a maximum dimension of 2048px
- * and compresses them to WebP (or high-quality JPEG) at ~85% quality.
- * Optionally applies a vintage analog film preset.
- */
-export async function compressImage(
-  file: File,
-  optionsOrMaxDimension: CompressOptions | number = 2048,
-  legacyQuality = 0.85
-): Promise<{ blob: Blob; width: number; height: number }> {
-  const maxDimension =
-    typeof optionsOrMaxDimension === "number"
-      ? optionsOrMaxDimension
-      : optionsOrMaxDimension.maxDimension ?? 2048;
-  const quality =
-    typeof optionsOrMaxDimension === "object" && optionsOrMaxDimension.quality !== undefined
-      ? optionsOrMaxDimension.quality
-      : legacyQuality;
-  const applyVintagePreset =
-    typeof optionsOrMaxDimension === "object" ? Boolean(optionsOrMaxDimension.applyVintagePreset) : false;
-
+function loadImage(file: Blob): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error("Failed to read image file"));
-    reader.onload = () => {
-      const img = new Image();
-      img.onerror = () => reject(new Error("Failed to load image for processing"));
-      img.onload = () => {
-        let width = img.naturalWidth || img.width;
-        let height = img.naturalHeight || img.height;
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      // decode() finishes decoding off the main thread, so drawing it later doesn't freeze the page
+      img
+        .decode()
+        .catch(() => undefined)
+        .then(() => {
+          URL.revokeObjectURL(url);
+          resolve(img);
+        });
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error("Failed to load image for processing"));
+    };
+    img.src = url;
+  });
+}
 
-        if (width > maxDimension || height > maxDimension) {
-          if (width > height) {
-            height = Math.round((height * maxDimension) / width);
-            width = maxDimension;
-          } else {
-            width = Math.round((width * maxDimension) / height);
-            height = maxDimension;
-          }
-        }
+function drawScaled(source: CanvasImageSource, srcW: number, srcH: number, maxDimension: number): HTMLCanvasElement {
+  const ratio = Math.min(1, maxDimension / Math.max(srcW, srcH));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(srcW * ratio));
+  canvas.height = Math.max(1, Math.round(srcH * ratio));
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("Could not initialize canvas context");
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
+  return canvas;
+}
 
-        const canvas = document.createElement("canvas");
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext("2d");
+/** Decodes a photo into a canvas no larger than `maxDimension` on its longest side. */
+export async function loadPhotoCanvas(file: Blob, maxDimension = DEFAULT_MAX_DIMENSION): Promise<HTMLCanvasElement> {
+  const img = await loadImage(file);
+  return drawScaled(img, img.naturalWidth || img.width, img.naturalHeight || img.height, maxDimension);
+}
 
-        if (!ctx) {
-          reject(new Error("Could not initialize canvas context"));
-          return;
-        }
+/** A copy of `base` (optionally scaled down) with a Photo Filter applied. */
+export function filteredCopy(base: HTMLCanvasElement, filterId: PhotoFilterId, maxDimension = Infinity): HTMLCanvasElement {
+  const canvas = drawScaled(base, base.width, base.height, maxDimension);
+  applyPhotoFilter(canvas.getContext("2d")!, canvas.width, canvas.height, filterId);
+  return canvas;
+}
 
-        // Smooth scaling
-        ctx.imageSmoothingEnabled = true;
-        ctx.imageSmoothingQuality = "high";
-        ctx.drawImage(img, 0, 0, width, height);
-
-        // Apply vintage film preset if requested
-        if (applyVintagePreset) {
-          applyVintageFilmPreset(ctx, width, height);
-        }
-
-        // Try WebP first, fallback to image/jpeg
+/** Encodes a canvas as WebP, or JPEG where WebP encoding is unsupported. */
+export function canvasToBlob(canvas: HTMLCanvasElement, quality = DEFAULT_QUALITY): Promise<Blob> {
+  return new Promise((resolve, reject) => {
+    if (!canEncodeWebp()) {
+      canvas.toBlob((jpeg) => (jpeg ? resolve(jpeg) : reject(new Error("Canvas compression failed"))), "image/jpeg", quality);
+      return;
+    }
+    canvas.toBlob(
+      (webp) => {
+        // Safari ignores the WebP request and hands back PNG; JPEG is far smaller then
+        if (webp && webp.type === "image/webp") return resolve(webp);
         canvas.toBlob(
-          (blob) => {
-            if (blob) {
-              resolve({ blob, width, height });
-            } else {
-              canvas.toBlob(
-                (jpegBlob) => {
-                  if (jpegBlob) {
-                    resolve({ blob: jpegBlob, width, height });
-                  } else {
-                    reject(new Error("Canvas compression failed"));
-                  }
-                },
-                "image/jpeg",
-                quality
-              );
-            }
-          },
-          "image/webp",
+          (jpeg) => (jpeg ? resolve(jpeg) : reject(new Error("Canvas compression failed"))),
+          "image/jpeg",
           quality
         );
-      };
-      img.src = reader.result as string;
-    };
-    reader.readAsDataURL(file);
+      },
+      "image/webp",
+      quality
+    );
   });
 }
