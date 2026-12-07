@@ -2,17 +2,16 @@
 
 import React, { useState, useRef, useEffect } from "react";
 import {
-  Camera,
-  ImageIcon,
-  X,
-  Send,
-  Sparkles,
-  CheckCircle2,
   AlertCircle,
-  Video,
-  ChevronDown,
-  ChevronUp,
-  SlidersHorizontal,
+  Camera,
+  Check,
+  ChevronLeft,
+  ImageIcon,
+  MapPin,
+  Sparkles,
+  Target,
+  User,
+  X,
 } from "lucide-react";
 import { DISPLAY_MAX_DIMENSION, DISPLAY_QUALITY, canvasToBlob, filteredCopy, loadPhotoCanvas } from "@/lib/client-compress";
 import { DEFAULT_PHOTO_FILTER, PHOTO_FILTERS, type PhotoFilterId } from "@/lib/photo-filters";
@@ -132,7 +131,8 @@ export function GuestUploadModal({
 
   const moments = momentsConfig && momentsConfig.length > 0 ? momentsConfig : DEFAULT_WEDDING_MOMENTS;
   const [selectedMoment, setSelectedMoment] = useState<string>(() => getCurrentActiveMomentId(moments));
-  const [showAdvancedOptions, setShowAdvancedOptions] = useState(false);
+  // Screens of the flow, as in a social app: pick → edit (filters) → share (caption) → success
+  const [step, setStep] = useState<"edit" | "share">("edit");
 
   // Fetch available quests
   useEffect(() => {
@@ -210,6 +210,7 @@ export function GuestUploadModal({
     setVideoBlob(null);
     setErrorMessage(null);
     setSuccessMessage(null);
+    setStep("edit");
     setFile(selectedFile);
 
     // Instant preview while the photo is processed
@@ -302,15 +303,12 @@ export function GuestUploadModal({
     setSuccessMessage(null);
     setUploadProgress(0);
     setSelectedQuestId(null);
-    setShowAdvancedOptions(false);
+    setStep("edit");
     // File inputs need no reset: handleFileChange clears their value on every pick
   };
 
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [pendingApproval, setPendingApproval] = useState(false);
-
-  // Something the Guest would lose by closing (their name is remembered separately)
-  const hasDraft = Boolean(file) || message.trim() !== "";
 
   const closeModal = () => {
     resetForm();
@@ -320,14 +318,64 @@ export function GuestUploadModal({
     setIsOpen(false);
   };
 
-  // Backdrop taps, Escape and the X never destroy an upload in progress or an unsent draft
-  const requestClose = () => {
+  /** Drops the current photo and caption, back to the "new post" screen. */
+  const discardDraft = () => {
+    resetForm();
+    setMessage("");
+    setConfirmDiscard(false);
+  };
+
+  // Back arrow, Escape and the system back gesture walk the flow backwards; nothing
+  // ever destroys an upload in progress, and leaving the editor asks first
+  const handleBack = () => {
     if (isUploading) return;
-    if (!successMessage && hasDraft) {
-      setConfirmDiscard(true);
-      return;
-    }
-    closeModal();
+    if (confirmDiscard) return setConfirmDiscard(false);
+    if (successMessage || !file) return closeModal();
+    if (step === "share") return setStep("edit");
+    setConfirmDiscard(true);
+  };
+
+  // Filter picking, as in a photo app: tap a thumbnail, swipe across the photo,
+  // or press and hold the photo to compare with the unfiltered original
+  const filterStripRef = useRef<HTMLDivElement>(null);
+  const [flash, setFlash] = useState<{ name: string; key: number } | null>(null);
+  const flashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [showOriginal, setShowOriginal] = useState(false);
+  const gestureRef = useRef<{ x: number; y: number; holdTimer: ReturnType<typeof setTimeout> } | null>(null);
+
+  const selectFilter = (filterId: PhotoFilterId) => {
+    setSelectedFilter(filterId);
+    void renderFilter(filterId);
+    const name = PHOTO_FILTERS.find((f) => f.id === filterId)?.name ?? "";
+    setFlash({ name, key: Date.now() });
+    if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
+    flashTimerRef.current = setTimeout(() => setFlash(null), 900);
+    filterStripRef.current
+      ?.querySelector(`[data-filter="${filterId}"]`)
+      ?.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
+  };
+
+  const onPhotoPointerDown = (e: React.PointerEvent) => {
+    if (isVideo || !canFilter) return;
+    const holdTimer = setTimeout(() => setShowOriginal(true), 250);
+    gestureRef.current = { x: e.clientX, y: e.clientY, holdTimer };
+  };
+  const onPhotoPointerMove = (e: React.PointerEvent) => {
+    const g = gestureRef.current;
+    if (g && Math.hypot(e.clientX - g.x, e.clientY - g.y) > 10) clearTimeout(g.holdTimer);
+  };
+  const onPhotoPointerEnd = (e: React.PointerEvent) => {
+    const g = gestureRef.current;
+    gestureRef.current = null;
+    setShowOriginal(false);
+    if (!g) return;
+    clearTimeout(g.holdTimer);
+    const dx = e.clientX - g.x;
+    const dy = e.clientY - g.y;
+    if (Math.abs(dx) < 40 || Math.abs(dx) < Math.abs(dy)) return;
+    const index = PHOTO_FILTERS.findIndex((f) => f.id === activeFilter);
+    const next = PHOTO_FILTERS[index + (dx < 0 ? 1 : -1)];
+    if (next) selectFilter(next.id);
   };
 
   // Leaving the page mid-upload would abort it: let the browser ask first
@@ -413,6 +461,8 @@ export function GuestUploadModal({
     }
   };
 
+  const view = successMessage ? "success" : !file ? "pick" : step;
+
   if (isUploadClosed) {
     // Buttons elsewhere (moments, quests) still fire the open event; answer them instead of doing nothing
     return isOpen ? (
@@ -494,422 +544,454 @@ export function GuestUploadModal({
         </div>
       )}
 
-      {/* Upload sheet */}
+      {/* Upload flow: full screen, camera-app style */}
       {isOpen && (
         <Dialog
-          onRequestClose={requestClose}
+          onRequestClose={handleBack}
           labelledBy="upload-dialog-title"
-          variant="sheet"
-          className="bg-white max-w-lg shadow-2xl text-gray-900 text-left max-h-[92dvh] flex flex-col"
+          variant="fullscreen"
+          backdropClassName="bg-black sm:bg-black/80"
+          className={`flex flex-col overflow-hidden ${
+            view === "share" || view === "success" ? "bg-white text-gray-900" : "bg-black text-white"
+          }`}
         >
-          {/* Header */}
-          <div className="flex items-start justify-between gap-3 px-6 pt-5 pb-3">
-            <div>
-              <h3 id="upload-dialog-title" className="text-xl font-bold text-gray-900">
-                {successMessage ? (pendingApproval ? "Recebemos sua foto!" : "Sua foto já está no telão!") : "Compartilhe um momento"}
-              </h3>
-              {!successMessage && tableName && (
-                <p className="text-xs text-gray-500 mt-0.5">
-                  Enviando da <strong className="text-marsala-ink">{tableName}</strong>
-                </p>
-              )}
-            </div>
-            <button
-              type="button"
-              onClick={requestClose}
-              aria-disabled={isUploading}
-              className={`-mr-2 p-2.5 rounded-full transition-colors ${
-                isUploading ? "text-gray-300 cursor-not-allowed" : "text-gray-500 hover:text-gray-900 hover:bg-gray-100"
-              }`}
-              aria-label={isUploading ? "Aguarde o envio terminar para fechar" : "Fechar"}
-              title={isUploading ? "Aguarde o envio terminar" : "Fechar"}
-            >
-              <X className="w-5 h-5" />
-            </button>
-          </div>
-
-          {successMessage ? (
-            <div className="px-6 pb-6 text-center space-y-4 overflow-y-auto">
-              <div className="w-16 h-16 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center mx-auto">
-                <CheckCircle2 className="w-10 h-10" />
+          {view === "pick" && (
+            <>
+              <div className="flex items-center justify-between h-14 px-1.5 shrink-0">
+                <button type="button" onClick={closeModal} aria-label="Fechar" className="p-2.5 cursor-pointer">
+                  <X className="w-7 h-7" />
+                </button>
+                <h3 id="upload-dialog-title" className="text-base font-semibold">
+                  Nova publicação
+                </h3>
+                <span className="w-12" />
               </div>
-              <p className="text-sm text-gray-600 max-w-xs mx-auto leading-relaxed">
-                {pendingApproval
-                  ? "Ela aparece na galeria e no telão assim que os noivos aprovarem. Obrigado por celebrar com a gente!"
-                  : "Obrigado por celebrar com os noivos e deixar essa lembrança inesquecível. 🥂"}
-              </p>
 
-              <div className="pt-2 space-y-3 max-w-xs mx-auto">
-                {!pendingApproval && (
-                  <button
-                    type="button"
-                    data-autofocus
-                    onClick={() => {
-                      closeModal();
-                      window.dispatchEvent(new CustomEvent("photo_party_switch_tab", { detail: { tab: "gallery" } }));
-                    }}
-                    className="w-full flex items-center justify-center gap-2 bg-marsala-ink hover:bg-marsala-ink-hover active:scale-95 text-white font-semibold text-sm py-3.5 px-5 rounded-2xl shadow-md transition-all cursor-pointer"
-                  >
-                    <ImageIcon className="w-4 h-4" />
-                    <span>Ver minha foto na galeria</span>
-                  </button>
-                )}
+              <div className="flex-1 flex flex-col items-center justify-center text-center px-8">
+                <Camera className="w-20 h-20 text-white/85" strokeWidth={1} aria-hidden="true" />
+                <p className="mt-5 text-xl font-semibold">Compartilhe um momento</p>
+                <p className="mt-1.5 text-sm text-white/60">
+                  {tableName ? `Da ${tableName} direto para o telão da festa` : "Direto para o telão da festa"}
+                </p>
+              </div>
+
+              {/* Camera bar: gallery · shutter · video */}
+              <div className="shrink-0 grid grid-cols-3 items-center px-8 pt-4 pb-[max(2.5rem,env(safe-area-inset-bottom))]">
                 <button
                   type="button"
-                  onClick={() => {
-                    resetForm();
-                    setMessage("");
-                    cameraInputRef.current?.click();
-                  }}
-                  className="w-full flex items-center justify-center gap-2 bg-gray-100 hover:bg-gray-200 active:scale-95 text-gray-800 font-semibold text-sm py-3 px-5 rounded-2xl transition-all cursor-pointer"
+                  onClick={() => galleryInputRef.current?.click()}
+                  className="justify-self-start flex flex-col items-center gap-1.5 cursor-pointer"
                 >
-                  <Camera className="w-4 h-4" />
-                  <span>Tirar mais uma foto</span>
+                  <span className="w-11 h-11 rounded-lg border-2 border-white flex items-center justify-center">
+                    <ImageIcon className="w-5 h-5" aria-hidden="true" />
+                  </span>
+                  <span className="text-[11px] text-white/80">Galeria</span>
+                </button>
+                <button
+                  type="button"
+                  data-autofocus
+                  onClick={() => cameraInputRef.current?.click()}
+                  aria-label="Tirar foto"
+                  className="justify-self-center w-20 h-20 rounded-full border-[5px] border-white p-1 cursor-pointer active:scale-95 transition-transform"
+                >
+                  <span className="block w-full h-full rounded-full bg-white" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => videoInputRef.current?.click()}
+                  className="justify-self-end flex flex-col items-center gap-1.5 cursor-pointer"
+                >
+                  <span className="w-11 h-11 rounded-full border-2 border-white flex items-center justify-center">
+                    <span className="w-4 h-4 rounded-full bg-red-500" />
+                  </span>
+                  <span className="text-[11px] text-white/80">Vídeo · 15s</span>
+                </button>
+              </div>
+            </>
+          )}
+
+          {view === "edit" && (
+            <>
+              <div className="flex items-center justify-between h-14 px-1.5 shrink-0">
+                <button type="button" onClick={handleBack} aria-label="Voltar" className="p-2 cursor-pointer">
+                  <ChevronLeft className="w-8 h-8" />
+                </button>
+                <h3 id="upload-dialog-title" className="sr-only">
+                  {isVideo ? "Seu vídeo" : "Escolha um filtro"}
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setStep("share")}
+                  disabled={Boolean(errorMessage)}
+                  className="px-3 py-2 text-base font-semibold text-[#4cb5f9] disabled:text-white/30 cursor-pointer disabled:cursor-default"
+                >
+                  Avançar
+                </button>
+              </div>
+
+              {errorMessage && (
+                <div role="alert" className="mx-4 mb-3 flex items-start gap-2 text-sm bg-white/10 text-white p-3 rounded-xl">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-400" aria-hidden="true" />
+                  <div>
+                    <p>{errorMessage}</p>
+                    <button
+                      type="button"
+                      onClick={() => galleryInputRef.current?.click()}
+                      className="mt-1.5 font-semibold text-[#4cb5f9] cursor-pointer"
+                    >
+                      Escolher outro arquivo
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* The photo: swipe to change filter, press and hold to see the original */}
+              <div
+                className="relative flex-1 min-h-0 flex items-center justify-center select-none"
+                style={{ touchAction: isVideo ? "auto" : "none" }}
+                onPointerDown={onPhotoPointerDown}
+                onPointerMove={onPhotoPointerMove}
+                onPointerUp={onPhotoPointerEnd}
+                onPointerCancel={onPhotoPointerEnd}
+                onContextMenu={(e) => e.preventDefault()}
+              >
+                {isVideo ? (
+                  <video
+                    src={displayPreviewUrl || ""}
+                    controls
+                    autoPlay
+                    playsInline
+                    loop
+                    className="max-w-full max-h-full object-contain"
+                  />
+                ) : (
+                  displayPreviewUrl && (
+                    /* eslint-disable-next-line @next/next/no-img-element */
+                    <img
+                      src={(showOriginal && renders.original?.url) || displayPreviewUrl}
+                      alt="Sua foto"
+                      draggable={false}
+                      className="max-w-full max-h-full object-contain pointer-events-none"
+                    />
+                  )
+                )}
+
+                {(isCompressing || isApplyingFilter) && (
+                  <span className="absolute top-3 right-3 w-6 h-6 rounded-full border-2 border-white/30 border-t-white animate-spin" aria-label="Aplicando filtro" />
+                )}
+
+                {showOriginal && (
+                  <span className="absolute top-3 left-1/2 -translate-x-1/2 text-xs font-semibold bg-black/60 px-3 py-1 rounded-full">
+                    Original
+                  </span>
+                )}
+
+                {flash && !showOriginal && (
+                  <span
+                    key={flash.key}
+                    className="absolute inset-0 flex items-center justify-center pointer-events-none text-3xl font-semibold drop-shadow-[0_2px_8px_rgba(0,0,0,0.6)] animate-filter-flash"
+                    aria-hidden="true"
+                  >
+                    {flash.name}
+                  </span>
+                )}
+              </div>
+
+              {/* Filter strip */}
+              {!isVideo && (
+                <div className="shrink-0 pt-4 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+                  <div
+                    ref={filterStripRef}
+                    role="radiogroup"
+                    aria-label="Filtro da foto"
+                    className="flex gap-3 overflow-x-auto px-4 scrollbar-none"
+                  >
+                    {PHOTO_FILTERS.map(({ id, name }) => {
+                      const isSelected = activeFilter === id;
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          role="radio"
+                          aria-checked={isSelected}
+                          data-filter={id}
+                          disabled={!canFilter}
+                          onClick={() => selectFilter(id)}
+                          className="shrink-0 flex flex-col items-center gap-1.5 cursor-pointer disabled:cursor-default"
+                        >
+                          <span className={`text-xs ${isSelected ? "font-semibold text-white" : "text-white/55"}`}>{name}</span>
+                          <span
+                            className={`block w-[74px] h-[74px] overflow-hidden bg-white/10 transition-transform ${
+                              isSelected ? "ring-2 ring-white scale-[1.04]" : ""
+                            } ${canFilter ? "" : "animate-pulse"}`}
+                          >
+                            {filterThumbs[id] && (
+                              /* eslint-disable-next-line @next/next/no-img-element */
+                              <img src={filterThumbs[id]} alt="" className="w-full h-full object-cover" />
+                            )}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <p className="mt-3 text-center text-[11px] text-white/45">
+                    Deslize na foto para trocar · segure para ver a original
+                  </p>
+                </div>
+              )}
+              {isVideo && !errorMessage && (
+                <p className="shrink-0 text-center text-xs text-white/60 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+                  Clipe de {Math.round(videoDuration)}s
+                </p>
+              )}
+            </>
+          )}
+
+          {view === "share" && (
+            <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0">
+              <div className="relative flex items-center justify-between h-14 px-1.5 shrink-0 border-b border-gray-200">
+                <button
+                  type="button"
+                  onClick={handleBack}
+                  disabled={isUploading}
+                  aria-label="Voltar"
+                  className="p-2 cursor-pointer disabled:text-gray-300"
+                >
+                  <ChevronLeft className="w-8 h-8" />
+                </button>
+                <h3 id="upload-dialog-title" className="text-base font-semibold">
+                  Nova publicação
+                </h3>
+                <span className="w-12" />
+                {isUploading && (
+                  <div
+                    className="absolute left-0 bottom-0 h-0.5 bg-[#0095f6] transition-all duration-300"
+                    style={{ width: `${uploadProgress}%` }}
+                    role="progressbar"
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={uploadProgress}
+                    aria-label="Progresso do envio"
+                  />
+                )}
+              </div>
+
+              <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
+                {/* Caption next to the thumbnail */}
+                <div className="flex gap-3 p-4">
+                  <div className="w-16 h-20 shrink-0 bg-gray-100 overflow-hidden">
+                    {isVideo ? (
+                      <video src={displayPreviewUrl || ""} muted playsInline className="w-full h-full object-cover" />
+                    ) : (
+                      displayPreviewUrl && (
+                        /* eslint-disable-next-line @next/next/no-img-element */
+                        <img src={displayPreviewUrl} alt="" className="w-full h-full object-cover" />
+                      )
+                    )}
+                  </div>
+                  <textarea
+                    id="upload-message"
+                    aria-label="Dedicatória para os noivos"
+                    value={message}
+                    onChange={(e) => setMessage(e.target.value)}
+                    placeholder="Escreva uma dedicatória para os noivos..."
+                    rows={4}
+                    maxLength={400}
+                    className="flex-1 text-base text-gray-900 placeholder:text-gray-400 resize-none outline-none bg-transparent"
+                  />
+                </div>
+
+                <div className="border-t border-gray-200 divide-y divide-gray-200">
+                  <label htmlFor="upload-guest-name" className="flex items-center gap-3 px-4 py-3.5 cursor-text">
+                    <User className="w-6 h-6 shrink-0" strokeWidth={1.6} aria-hidden="true" />
+                    <span className="text-[15px] shrink-0">Seu nome</span>
+                    <input
+                      id="upload-guest-name"
+                      type="text"
+                      autoComplete="name"
+                      value={guestName}
+                      onChange={(e) => setGuestNameDraft(e.target.value)}
+                      placeholder="Opcional"
+                      maxLength={100}
+                      className="flex-1 min-w-0 text-right text-base text-gray-900 placeholder:text-gray-400 outline-none bg-transparent"
+                    />
+                  </label>
+
+                  <div className="px-4 py-3.5">
+                    <div className="flex items-center gap-3">
+                      <Sparkles className="w-6 h-6 shrink-0" strokeWidth={1.6} aria-hidden="true" />
+                      <span className="text-[15px]">Momento</span>
+                      <span className="ml-auto text-[15px] text-gray-500 truncate">
+                        {moments.find((m) => m.id === selectedMoment)?.icon}{" "}
+                        {moments.find((m) => m.id === selectedMoment)?.name || "Geral"}
+                      </span>
+                    </div>
+                    <div className="flex gap-2 overflow-x-auto mt-3 -mx-4 px-4 scrollbar-none" role="radiogroup" aria-label="Momento da festa">
+                      {moments.map((m) => {
+                        const isSelected = selectedMoment === m.id;
+                        return (
+                          <button
+                            key={m.id}
+                            type="button"
+                            role="radio"
+                            aria-checked={isSelected}
+                            onClick={() => setSelectedMoment(m.id)}
+                            className={`shrink-0 px-3 py-1.5 rounded-lg text-sm whitespace-nowrap cursor-pointer transition-colors ${
+                              isSelected ? "bg-gray-900 text-white font-semibold" : "bg-gray-100 text-gray-800 hover:bg-gray-200"
+                            }`}
+                          >
+                            {m.icon} {m.name}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {quests.length > 0 && (
+                    <label htmlFor="upload-quest" className="flex items-center gap-3 px-4 py-3.5">
+                      <Target className="w-6 h-6 shrink-0" strokeWidth={1.6} aria-hidden="true" />
+                      <span className="text-[15px] shrink-0">Desafio</span>
+                      <select
+                        id="upload-quest"
+                        value={selectedQuestId || ""}
+                        onChange={(e) => setSelectedQuestId(e.target.value || null)}
+                        className="flex-1 min-w-0 text-right text-base text-gray-500 bg-transparent outline-none appearance-none cursor-pointer"
+                        dir="rtl"
+                      >
+                        <option value="">Nenhum</option>
+                        {quests.map((q) => (
+                          <option key={q.id} value={q.id}>
+                            {q.icon || "🎯"} {q.title}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+
+                  {tableName && (
+                    <div className="flex items-center gap-3 px-4 py-3.5">
+                      <MapPin className="w-6 h-6 shrink-0" strokeWidth={1.6} aria-hidden="true" />
+                      <span className="text-[15px]">Mesa</span>
+                      <span className="ml-auto text-[15px] text-gray-500">{tableName}</span>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="shrink-0 px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] border-t border-gray-100 space-y-2.5">
+                {errorMessage && (
+                  <div role="alert" className="flex items-start gap-2 text-sm text-red-700 bg-red-50 p-3 rounded-lg">
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                    <span>{errorMessage}</span>
+                  </div>
+                )}
+                <button
+                  type="submit"
+                  disabled={!activeBlob || isCompressing || isApplyingFilter || isUploading}
+                  className="w-full py-3 rounded-lg bg-[#0095f6] hover:bg-[#1877f2] disabled:opacity-60 text-white text-[15px] font-semibold transition-colors cursor-pointer disabled:cursor-default"
+                >
+                  {isUploading
+                    ? `Compartilhando… ${uploadProgress}%`
+                    : isCompressing || isApplyingFilter
+                    ? "Preparando…"
+                    : "Compartilhar"}
+                </button>
+                <p className="text-center text-xs text-gray-400">
+                  {isUploading ? "Não feche esta tela até terminar" : "Vai para a galeria e para o telão da festa"}
+                </p>
+              </div>
+            </form>
+          )}
+
+          {view === "success" && (
+            <>
+              <div className="flex items-center justify-end h-14 px-1.5 shrink-0">
+                <button type="button" onClick={closeModal} aria-label="Fechar" className="p-2.5 cursor-pointer">
+                  <X className="w-7 h-7" />
+                </button>
+              </div>
+              <div className="flex-1 flex flex-col items-center justify-center text-center px-8 pb-10">
+                <span className="w-24 h-24 rounded-full p-[3px] bg-[conic-gradient(from_210deg,#feda75,#fa7e1e,#d62976,#962fbf,#4f5bd5,#feda75)] animate-fade-in">
+                  <span className="w-full h-full rounded-full bg-white flex items-center justify-center">
+                    <Check className="w-12 h-12 text-gray-900" strokeWidth={2.2} />
+                  </span>
+                </span>
+                <h3 id="upload-dialog-title" className="mt-6 text-2xl font-semibold">
+                  {pendingApproval ? "Recebemos sua foto!" : "Compartilhado!"}
+                </h3>
+                <p className="mt-2 text-sm text-gray-500 max-w-xs leading-relaxed">
+                  {pendingApproval
+                    ? "Ela aparece na galeria e no telão assim que os noivos aprovarem. Obrigado por celebrar com a gente!"
+                    : "Sua foto já está na galeria e no telão. Obrigado por celebrar com os noivos! 🥂"}
+                </p>
+
+                <div className="mt-8 w-full max-w-xs space-y-2.5">
+                  {!pendingApproval && (
+                    <button
+                      type="button"
+                      data-autofocus
+                      onClick={() => {
+                        closeModal();
+                        window.dispatchEvent(new CustomEvent("photo_party_switch_tab", { detail: { tab: "gallery" } }));
+                      }}
+                      className="w-full py-3 rounded-lg bg-[#0095f6] hover:bg-[#1877f2] text-white text-[15px] font-semibold cursor-pointer"
+                    >
+                      Ver na galeria
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      discardDraft();
+                      cameraInputRef.current?.click();
+                    }}
+                    className="w-full py-3 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-900 text-[15px] font-semibold cursor-pointer"
+                  >
+                    Tirar outra foto
+                  </button>
+                </div>
+              </div>
+            </>
+          )}
+
+          {/* "Discard post?" action sheet */}
+          {confirmDiscard && (
+            <div
+              className="absolute inset-0 z-10 bg-black/60 flex items-end sm:items-center justify-center animate-fade-in"
+              onClick={() => setConfirmDiscard(false)}
+            >
+              <div
+                role="alertdialog"
+                aria-labelledby="discard-title"
+                aria-describedby="discard-description"
+                className="w-full sm:max-w-xs bg-white text-gray-900 rounded-t-2xl sm:rounded-2xl text-center overflow-hidden pb-[env(safe-area-inset-bottom)]"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="px-6 pt-6 pb-5">
+                  <p id="discard-title" className="text-lg font-semibold">
+                    Descartar publicação?
+                  </p>
+                  <p id="discard-description" className="mt-1 text-sm text-gray-500">
+                    Se você sair agora, a foto e a dedicatória não serão salvas.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={discardDraft}
+                  className="w-full py-3.5 border-t border-gray-200 text-[15px] font-semibold text-red-600 cursor-pointer"
+                >
+                  Descartar
+                </button>
+                <button
+                  type="button"
+                  autoFocus
+                  onClick={() => setConfirmDiscard(false)}
+                  className="w-full py-3.5 border-t border-gray-200 text-[15px] cursor-pointer"
+                >
+                  Cancelar
                 </button>
               </div>
             </div>
-          ) : (
-            <form onSubmit={handleSubmit} className="flex flex-col min-h-0 flex-1">
-              {/* Scrollable body */}
-              <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-6 pb-4 space-y-4">
-                {/* Image / Video Picker / Preview Area */}
-                {!displayPreviewUrl ? (
-                  <div className="grid grid-cols-3 gap-2.5">
-                    {[
-                      { label: "Tirar foto", hint: "Câmera", icon: Camera, input: cameraInputRef },
-                      { label: "Gravar vídeo", hint: "Até 15s", icon: Video, input: videoInputRef },
-                      { label: "Galeria", hint: "Fotos ou vídeos", icon: ImageIcon, input: galleryInputRef },
-                    ].map(({ label, hint, icon: Icon, input }, idx) => (
-                      <button
-                        key={label}
-                        type="button"
-                        data-autofocus={idx === 0 ? true : undefined}
-                        onClick={() => input.current?.click()}
-                        className="border-2 border-dashed border-[#cb7d87]/40 hover:border-[#cb7d87] bg-rose-50/40 hover:bg-rose-50 rounded-2xl px-2 py-4 flex flex-col items-center justify-center cursor-pointer transition-all group active:scale-[0.98] text-center"
-                      >
-                        <span className="w-11 h-11 rounded-full bg-rose-100/70 flex items-center justify-center text-marsala-ink group-hover:scale-110 transition-transform mb-1.5">
-                          <Icon className="w-5 h-5" aria-hidden="true" />
-                        </span>
-                        <span className="text-sm font-semibold text-gray-900 leading-tight">{label}</span>
-                        <span className="text-[11px] text-gray-500 mt-0.5">{hint}</span>
-                      </button>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="space-y-3">
-                    <div className="relative rounded-2xl overflow-hidden border border-gray-200 bg-black/5">
-                      {isVideo ? (
-                        <video
-                          src={displayPreviewUrl || ""}
-                          controls
-                          autoPlay
-                          playsInline
-                          className="w-full max-h-64 object-contain bg-black"
-                        />
-                      ) : (
-                        /* eslint-disable-next-line @next/next/no-img-element */
-                        <img
-                          src={displayPreviewUrl || ""}
-                          alt="Pré-visualização"
-                          className="w-full max-h-64 object-contain bg-gray-100 transition-all duration-200"
-                        />
-                      )}
-                      <button
-                        type="button"
-                        onClick={resetForm}
-                        className="absolute top-2 right-2 p-2 bg-black/60 hover:bg-black/80 text-white rounded-full transition-colors z-10 cursor-pointer"
-                        title="Remover mídia"
-                        aria-label="Remover foto ou vídeo escolhido"
-                      >
-                        <X className="w-4 h-4" />
-                      </button>
-
-                      {/* Stats badge */}
-                      <div className="bg-gray-900 text-white text-[11px] px-3 py-1.5 flex items-center justify-between">
-                        <span className="flex items-center gap-1.5">
-                          {isVideo ? (
-                            <>
-                              <Video className="w-3.5 h-3.5 text-amber-300" />
-                              <span>Clipe de Vídeo ({Math.round(videoDuration)}s)</span>
-                            </>
-                          ) : (
-                            <>
-                              <Sparkles className="w-3.5 h-3.5 text-amber-300" />
-                              {isCompressing
-                                ? "Otimizando foto..."
-                                : isApplyingFilter
-                                ? "Aplicando filtro..."
-                                : activeFilter === "original"
-                                ? "Foto original"
-                                : `Filtro ${PHOTO_FILTERS.find((f) => f.id === activeFilter)?.name}`}
-                            </>
-                          )}
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* Photo Filter picker: live thumbnails of the Guest's own photo */}
-                    {!isVideo && canFilter && (
-                      <div>
-                        <div className="flex items-baseline justify-between mb-1.5">
-                          <span className="text-[11px] font-semibold text-gray-700 uppercase tracking-wider">Filtro</span>
-                          <span className="text-[10px] text-gray-400">Os noivos também recebem a foto sem filtro</span>
-                        </div>
-                        <div role="radiogroup" aria-label="Filtro da foto" className="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1 scrollbar-none">
-                          {PHOTO_FILTERS.map(({ id, name }) => {
-                            const isSelected = activeFilter === id;
-                            return (
-                              <button
-                                key={id}
-                                type="button"
-                                role="radio"
-                                aria-checked={isSelected}
-                                onClick={() => {
-                                  setSelectedFilter(id);
-                                  void renderFilter(id);
-                                }}
-                                className="shrink-0 flex flex-col items-center gap-1 cursor-pointer group"
-                              >
-                                <span
-                                  className={`block w-16 h-16 rounded-xl overflow-hidden bg-gray-100 ring-2 ring-offset-1 transition-all ${
-                                    isSelected ? "ring-marsala-ink" : "ring-transparent group-hover:ring-gray-300"
-                                  }`}
-                                >
-                                  {filterThumbs[id] && (
-                                    /* eslint-disable-next-line @next/next/no-img-element */
-                                    <img src={filterThumbs[id]} alt="" className="w-full h-full object-cover" />
-                                  )}
-                                </span>
-                                <span className={`text-[11px] leading-none ${isSelected ? "font-semibold text-marsala-ink" : "text-gray-600"}`}>
-                                  {name}
-                                </span>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Switch / Retake buttons */}
-                    <div className="flex items-center justify-center gap-4 text-xs text-gray-500 pt-0.5">
-                      <button
-                        type="button"
-                        onClick={() => (isVideo ? videoInputRef.current?.click() : cameraInputRef.current?.click())}
-                        className="inline-flex items-center gap-1 hover:text-marsala-ink transition-colors underline underline-offset-2 cursor-pointer"
-                      >
-                        {isVideo ? <Video className="w-3.5 h-3.5" /> : <Camera className="w-3.5 h-3.5" />}
-                        <span>{isVideo ? "Gravar outro vídeo" : "Tirar outra foto"}</span>
-                      </button>
-                      <span>•</span>
-                      <button
-                        type="button"
-                        onClick={() => galleryInputRef.current?.click()}
-                        className="inline-flex items-center gap-1 hover:text-marsala-ink transition-colors underline underline-offset-2 cursor-pointer"
-                      >
-                        <ImageIcon className="w-3.5 h-3.5" />
-                        <span>Escolher outro</span>
-                      </button>
-                    </div>
-
-                    {/* Smart Active Moment Badge with collapsible options */}
-                    <div className="rounded-2xl bg-[#fffaf5] border border-[#cb7d87]/25 p-3">
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2 text-xs text-gray-800">
-                          <span className="text-base">{moments.find((m) => m.id === selectedMoment)?.icon || "✨"}</span>
-                          <span>
-                            Momento: <strong className="text-marsala-ink font-semibold">{moments.find((m) => m.id === selectedMoment)?.name || "Geral"}</strong>
-                          </span>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => setShowAdvancedOptions((prev) => !prev)}
-                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-marsala-ink hover:underline cursor-pointer"
-                        >
-                          <SlidersHorizontal className="w-3 h-3" />
-                          <span>{showAdvancedOptions ? "Menos opções" : "Opções extras"}</span>
-                          {showAdvancedOptions ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
-                        </button>
-                      </div>
-
-                      {/* Collapsible advanced options: Moment Picker */}
-                      {showAdvancedOptions && (
-                        <div className="pt-3 mt-2.5 border-t border-[#cb7d87]/15 space-y-3 animate-fade-in">
-                          {/* Wedding Moment Selector */}
-                          <div>
-                            <span className="block text-[11px] font-semibold text-gray-700 uppercase tracking-wider mb-1.5">
-                              Alterar Momento:
-                            </span>
-                            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
-                              {moments.map((m) => {
-                                const isSelected = selectedMoment === m.id;
-                                return (
-                                  <button
-                                    key={m.id}
-                                    type="button"
-                                    onClick={() => setSelectedMoment(m.id)}
-                                    className={`flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs whitespace-nowrap border cursor-pointer transition-all ${
-                                      isSelected
-                                        ? "bg-marsala-ink text-white border-[#cb7d87] font-semibold"
-                                        : "bg-white text-gray-700 border-gray-200"
-                                    }`}
-                                  >
-                                    <span>{m.icon}</span>
-                                    <span>{m.name}</span>
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                )}
-
-                {/* Guest Name input */}
-                <div>
-                  <label htmlFor="upload-guest-name" className="block text-xs font-semibold text-gray-700 mb-1">
-                    Seu nome <span className="font-normal text-gray-500">(opcional)</span>
-                  </label>
-                  <input
-                    id="upload-guest-name"
-                    type="text"
-                    autoComplete="name"
-                    value={guestName}
-                    onChange={(e) => setGuestNameDraft(e.target.value)}
-                    placeholder="Ex: Tio Pedro, Sarah ou Família Silva"
-                    maxLength={100}
-                    className="w-full px-4 py-2.5 rounded-xl border border-gray-200 bg-gray-50 focus:bg-white focus:outline-none focus:border-[#cb7d87] focus:ring-1 focus:ring-marsala-ink text-base sm:text-sm text-gray-900 placeholder:text-gray-500"
-                  />
-                </div>
-
-                {/* Dedication / Message input */}
-                <div>
-                  <label htmlFor="upload-message" className="block text-xs font-semibold text-gray-700 mb-1">
-                    Dedicatória para os noivos <span className="font-normal text-gray-500">(opcional)</span>
-                  </label>
-                  <textarea
-                    id="upload-message"
-                    value={message}
-                    onChange={(e) => setMessage(e.target.value)}
-                    placeholder="Deixe uma mensagem carinhosa..."
-                    rows={2}
-                    maxLength={400}
-                    className="w-full px-4 py-2 rounded-xl border border-gray-200 bg-gray-50 focus:bg-white focus:outline-none focus:border-[#cb7d87] focus:ring-1 focus:ring-marsala-ink text-base sm:text-sm text-gray-900 placeholder:text-gray-500 resize-none"
-                  />
-                </div>
-
-                {/* Photo Quest Selector */}
-                {quests.length > 0 && (
-                  <div>
-                    <div className="flex items-center justify-between mb-1">
-                      <label htmlFor="upload-quest" className="block text-xs font-semibold text-gray-700">
-                        Desafio da festa <span className="font-normal text-gray-500">(opcional)</span>
-                      </label>
-                      {selectedQuestId && (
-                        <button
-                          type="button"
-                          onClick={() => setSelectedQuestId(null)}
-                          className="text-xs text-marsala-ink hover:underline py-1"
-                        >
-                          Remover desafio
-                        </button>
-                      )}
-                    </div>
-                    <select
-                      id="upload-quest"
-                      value={selectedQuestId || ""}
-                      onChange={(e) => setSelectedQuestId(e.target.value || null)}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 bg-gray-50 focus:bg-white focus:outline-none focus:border-[#cb7d87] text-base sm:text-sm text-gray-900"
-                    >
-                      <option value="">Nenhum desafio</option>
-                      {quests.map((q) => (
-                        <option key={q.id} value={q.id}>
-                          {q.icon || "🎯"} {q.title}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                )}
-              </div>
-
-              {/* Sticky footer: always within thumb reach */}
-              <div className="border-t border-gray-100 bg-white px-6 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] space-y-2.5 rounded-b-3xl">
-                {confirmDiscard ? (
-                  <div role="alertdialog" aria-labelledby="discard-title" className="space-y-2.5">
-                    <p id="discard-title" className="text-sm font-semibold text-gray-900 text-center">
-                      Descartar foto e dedicatória?
-                    </p>
-                    <div className="flex gap-2">
-                      <button
-                        type="button"
-                        data-autofocus
-                        onClick={() => setConfirmDiscard(false)}
-                        className="flex-1 py-3 rounded-2xl border border-gray-200 text-sm font-semibold text-gray-800 hover:bg-gray-50 cursor-pointer"
-                      >
-                        Continuar editando
-                      </button>
-                      <button
-                        type="button"
-                        onClick={closeModal}
-                        className="flex-1 py-3 rounded-2xl bg-rose-700 hover:bg-rose-800 text-white text-sm font-semibold cursor-pointer"
-                      >
-                        Descartar
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <>
-                    {errorMessage && (
-                      <div role="alert" className="flex items-center gap-2 text-xs text-red-700 bg-red-50 border border-red-200 p-2.5 rounded-xl">
-                        <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
-                        <span>{errorMessage}</span>
-                      </div>
-                    )}
-
-                    {isUploading && (
-                      <div className="space-y-1" aria-live="polite">
-                        <div
-                          className="w-full bg-gray-100 rounded-full h-2 overflow-hidden"
-                          role="progressbar"
-                          aria-valuemin={0}
-                          aria-valuemax={100}
-                          aria-valuenow={uploadProgress}
-                          aria-label="Progresso do envio"
-                        >
-                          <div
-                            className="bg-marsala-ink h-full transition-all duration-300 rounded-full"
-                            style={{ width: `${uploadProgress}%` }}
-                          />
-                        </div>
-                        <p className="text-xs text-center text-gray-600">
-                          {isVideo ? "Enviando vídeo" : "Enviando foto"}… {uploadProgress}% · não feche esta tela
-                        </p>
-                      </div>
-                    )}
-
-                    <button
-                      type="submit"
-                      disabled={!activeBlob || isCompressing || isUploading}
-                      className="w-full flex items-center justify-center gap-2 bg-marsala-ink hover:bg-marsala-ink-hover disabled:bg-gray-200 disabled:text-gray-500 disabled:shadow-none disabled:cursor-not-allowed text-white py-3.5 rounded-2xl text-base font-semibold tracking-wide shadow-md transition-all active:scale-[0.99] cursor-pointer"
-                    >
-                      {isUploading ? (
-                        <span>Enviando…</span>
-                      ) : isCompressing || isApplyingFilter ? (
-                        <span>Preparando a foto…</span>
-                      ) : !activeBlob ? (
-                        <span>Escolha uma foto ou vídeo</span>
-                      ) : (
-                        <>
-                          <Send className="w-4 h-4" aria-hidden="true" />
-                          <span>{isVideo ? "Enviar vídeo para o telão" : "Enviar para o telão"}</span>
-                        </>
-                      )}
-                    </button>
-                  </>
-                )}
-              </div>
-            </form>
           )}
         </Dialog>
       )}

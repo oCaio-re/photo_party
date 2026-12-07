@@ -182,3 +182,14 @@ h1, h2, h3, h4, .font-serif, .font-heading {
   outline: 3px solid var(--color-marsala-ink);
   outline-offset: 2px;
 }
+
+/* Filter name flashed over the photo when it changes, as in camera apps */
+@keyframes filter-flash {
+  0% { opacity: 0; transform: scale(0.94); }
+  15% { opacity: 1; transform: scale(1); }
+  70% { opacity: 1; }
+  100% { opacity: 0; }
+}
+.animate-filter-flash {
+  animation: filter-flash 0.9s ease-out forwards;
+}

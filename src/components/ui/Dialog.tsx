@@ -15,8 +15,12 @@ interface DialogProps {
   labelledBy?: string;
   /** Accessible name when there is no visible heading. */
   label?: string;
-  /** "sheet" slides up from the bottom on phones (thumb reach) and centers on larger screens. */
-  variant?: "center" | "sheet";
+  /**
+   * "sheet" slides up from the bottom on phones (thumb reach) and centers on larger screens.
+   * "fullscreen" covers the whole phone screen (camera-app style), and is a tall centered
+   * column on larger screens.
+   */
+  variant?: "center" | "sheet" | "fullscreen";
   /** Classes for the panel itself. */
   className?: string;
   /** Classes for the backdrop (e.g. a darker scrim for media). */
@@ -87,11 +91,12 @@ export function Dialog({
   }, []);
 
   const isSheet = variant === "sheet";
+  const isFullscreen = variant === "fullscreen";
 
   return (
     <div
       className={`fixed inset-0 z-50 flex animate-fade-in ${
-        isSheet ? "items-end sm:items-center sm:p-6" : "items-center p-4"
+        isFullscreen ? "items-stretch sm:items-center sm:p-6" : isSheet ? "items-end sm:items-center sm:p-6" : "items-center p-4"
       } justify-center ${backdropClassName}`}
       onClick={(e) => {
         if (e.target === e.currentTarget) onRequestClose();
@@ -104,7 +109,9 @@ export function Dialog({
         aria-labelledby={labelledBy}
         aria-label={labelledBy ? undefined : label}
         tabIndex={-1}
-        className={`focus:outline-none ${isSheet ? "w-full rounded-t-3xl sm:rounded-3xl" : ""} ${className}`}
+        className={`focus:outline-none ${isSheet ? "w-full rounded-t-3xl sm:rounded-3xl" : ""} ${
+          isFullscreen ? "relative w-full h-dvh sm:h-[min(100%,860px)] sm:max-w-md sm:rounded-2xl" : ""
+        } ${className}`}
       >
         {children}
       </div>
