@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Poppins, Inter } from "next/font/google";
 import "./globals.css";
+import { DeveloperSignature } from "@/components/DeveloperSignature";
 
 const poppins = Poppins({
   variable: "--font-poppins",
@@ -22,6 +23,8 @@ export const metadata: Metadata = {
   icons: {
     icon: "/icon.svg",
   },
+  authors: [{ name: "Caio Oliveira" }],
+  creator: "Caio Oliveira",
 };
 
 export default function RootLayout({
@@ -33,6 +36,7 @@ export default function RootLayout({
     <html lang="pt-BR" className={`${poppins.variable} ${inter.variable} h-full`}>
       <body className="min-h-screen bg-white text-gray-900 relative flex flex-col font-sans selection:bg-[#dfa4ac] selection:text-[#832d3b]">
         {children}
+        <DeveloperSignature />
       </body>
     </html>
   );

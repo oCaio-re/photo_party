@@ -25,6 +25,7 @@ import { HostQuestsManager } from "@/components/HostQuestsManager";
 import { HostChatManager } from "@/components/HostChatManager";
 import { WeddingMomentConfig, DEFAULT_WEDDING_MOMENTS } from "@/lib/moments";
 import { HostKeyGate } from "./tabs/HostKeyGate";
+import { StorageUsageBar } from "./tabs/StorageUsageBar";
 import { PhotosModerationTab } from "./tabs/PhotosModerationTab";
 import { TablesTab } from "./tabs/TablesTab";
 import { MomentsTab } from "./tabs/MomentsTab";
@@ -215,6 +216,8 @@ export function HostAdminClient({
           <p className="text-[11px] sm:text-xs text-gray-500 font-medium mt-0.5">Mesas</p>
         </div>
       </div>
+
+      <StorageUsageBar slug={event.slug} hostKey={event.hostKey} />
 
       {/* Modern Tabs */}
       <div className="flex border-b border-gray-100 gap-1.5 sm:gap-2 mb-6 overflow-x-auto pb-2 no-scrollbar">

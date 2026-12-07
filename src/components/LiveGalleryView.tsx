@@ -626,6 +626,8 @@ export function LiveGalleryView({
                 {videoCount > 0 && ` • ${videoCount} vídeos`}
               </p>
             )}
+            {/* The developer's signature, for whoever scrolls to the very end */}
+            {!hasMore && <p className="mt-5 text-[11px] text-gray-400 italic">feito à mão pelo noivo ♡ Caio</p>}
           </div>
         </div>
       )}

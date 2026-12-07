@@ -128,6 +128,18 @@ export async function GET(
 
           archive.append(manifestLines.join("\n"), { name: "dedicatorias_e_mensagens.txt" });
         }
+        archive.append(
+          [
+            `Álbum do casamento ${event.title}`,
+            "",
+            "As fotos e vídeos foram enviados pelos convidados durante a festa,",
+            "pelo QR Code de cada mesa. As fotos estão nas versões originais, sem os filtros.",
+            "",
+            "App feito à mão pelo noivo, Caio Oliveira, para o nosso casamento. ♡",
+            "",
+          ].join("\n"),
+          { name: "LEIA-ME.txt" }
+        );
         await archive.finalize();
       } catch (e) {
         console.error("Error archiving photos:", e);

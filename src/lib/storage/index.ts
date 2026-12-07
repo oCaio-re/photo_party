@@ -6,6 +6,7 @@ import {
   GetObjectCommand,
   DeleteObjectCommand,
   HeadObjectCommand,
+  ListObjectsV2Command,
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { Readable } from "stream";
@@ -36,6 +37,8 @@ export interface StorageProvider {
    * Absent on providers that only support server-side uploads.
    */
   createUploadUrl?(key: string, contentType: string, expiresInSeconds?: number): Promise<string>;
+  /** Total size of everything stored (all Events, originals and abandoned uploads included). */
+  getUsage(): Promise<{ bytes: number; objects: number }>;
 }
 
 /** Parses a single "bytes=start-end" range header against a known size. */
@@ -144,6 +147,12 @@ class LocalStorageProvider implements StorageProvider {
   getPublicUrl(storagePath: string): string {
     return `/uploads/${path.basename(storagePath)}`;
   }
+
+  async getUsage(): Promise<{ bytes: number; objects: number }> {
+    const names = await fs.promises.readdir(this.baseDir);
+    const sizes = await Promise.all(names.map((n) => fs.promises.stat(path.join(this.baseDir, n)).then((s) => (s.isFile() ? s.size : 0))));
+    return { bytes: sizes.reduce((a, b) => a + b, 0), objects: sizes.filter((s) => s > 0).length };
+  }
 }
 
 /**
@@ -251,6 +260,22 @@ class R2StorageProvider implements StorageProvider {
     const safeKey = path.basename(storagePath);
     // Served through our own /fotos rewrite (see lib/media-url), cached by Vercel's CDN
     return this.publicUrlBase ? `${MEDIA_PATH_PREFIX}/${safeKey}` : `/api/photos/view/${safeKey}`;
+  }
+
+  async getUsage(): Promise<{ bytes: number; objects: number }> {
+    // R2 has no usage call in its S3 API: add up the listing (1000 objects per page)
+    let bytes = 0;
+    let objects = 0;
+    let token: string | undefined;
+    do {
+      const page = await this.client.send(new ListObjectsV2Command({ Bucket: this.bucket, ContinuationToken: token }));
+      for (const object of page.Contents ?? []) {
+        bytes += object.Size ?? 0;
+        objects++;
+      }
+      token = page.IsTruncated ? page.NextContinuationToken : undefined;
+    } while (token);
+    return { bytes, objects };
   }
 
   async createUploadUrl(key: string, contentType: string, expiresInSeconds = 600): Promise<string> {
