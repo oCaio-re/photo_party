@@ -41,11 +41,14 @@ interface SlideshowClientProps {
 
 // 4 organic positioning slots around the central photo
 const BALLOON_SLOT_CLASSES = [
-  "top-14 left-4 sm:left-8 lg:left-14 xl:left-20 animate-float-left",
-  "top-16 right-4 sm:right-8 lg:right-14 xl:right-20 animate-float-right",
-  "top-[50%] left-4 sm:left-8 lg:left-14 xl:left-18 animate-float-right",
-  "top-[48%] right-4 sm:right-8 lg:right-14 xl:right-18 animate-float-left",
+  "top-24 left-4 sm:left-8 lg:left-12 animate-float-left",
+  "top-28 right-4 sm:right-8 lg:right-12 animate-float-right",
+  "top-[46%] left-4 sm:left-8 lg:left-12 animate-float-right",
+  "top-[42%] right-4 sm:right-8 lg:right-12 animate-float-left",
 ];
+
+// Controls fade out when the mouse is idle so nothing but the photo is on screen
+const CONTROLS_IDLE_MS = 3000;
 
 interface SlideshowChatMessage {
   id: string;
@@ -76,6 +79,34 @@ export function SlideshowClient({
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isPaused, setIsPaused] = useState(false);
   const [progress, setProgress] = useState(0);
+  const [controlsVisible, setControlsVisible] = useState(true);
+  // Width/height ratio of each loaded photo, so small photos are scaled up to fill the screen
+  const [mediaRatios, setMediaRatios] = useState<Record<string, number>>({});
+  const rememberRatio = useCallback((id: string, w: number, h: number) => {
+    if (!w || !h) return;
+    setMediaRatios((prev) => (prev[id] ? prev : { ...prev, [id]: w / h }));
+  }, []);
+
+  useEffect(() => {
+    let timer = setTimeout(() => setControlsVisible(false), CONTROLS_IDLE_MS);
+    const wake = () => {
+      setControlsVisible(true);
+      clearTimeout(timer);
+      timer = setTimeout(() => setControlsVisible(false), CONTROLS_IDLE_MS);
+    };
+    window.addEventListener("mousemove", wake);
+    window.addEventListener("keydown", wake);
+    window.addEventListener("touchstart", wake);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("mousemove", wake);
+      window.removeEventListener("keydown", wake);
+      window.removeEventListener("touchstart", wake);
+    };
+  }, []);
+  const controlsClass = `transition-opacity duration-500 ${
+    controlsVisible ? "opacity-100" : "opacity-0 pointer-events-none"
+  }`;
 
   const photosRef = useRef<SlideshowPhoto[]>(photos);
   useEffect(() => {
@@ -210,6 +241,13 @@ export function SlideshowClient({
   };
 
   const currentPhoto = photos[currentIndex];
+  const currentRatio = currentPhoto ? mediaRatios[currentPhoto.id] : undefined;
+  const mediaStyle: React.CSSProperties | undefined = currentRatio
+    ? {
+        aspectRatio: currentRatio,
+        width: `min(calc(100vw - 1.5rem), calc((100dvh - 1.5rem) * ${currentRatio}))`,
+      }
+    : undefined;
 
   // Multiple floating comment bubbles around the photo:
   // Combines current photo's comments + wedding guest recados/comments so there are ALWAYS lively comments floating!
@@ -276,7 +314,26 @@ export function SlideshowClient({
   }, [currentPhoto, chatMessages, photos, currentIndex]);
 
   return (
-    <div className="fixed inset-0 bg-[#353b2a] text-[#fbead6] flex flex-col justify-between overflow-hidden select-none">
+    <div
+      className={`fixed inset-0 bg-[#1f2318] text-[#fbead6] overflow-hidden select-none ${
+        controlsVisible ? "" : "cursor-none"
+      }`}
+    >
+      {/* Blurred copy of the current photo fills the space the photo leaves free */}
+      {currentPhoto && currentPhoto.mediaType !== "video" && (
+        <div className="absolute inset-0 opacity-45 pointer-events-none">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            key={`bg-${currentPhoto.id}`}
+            src={currentPhoto.url}
+            alt=""
+            aria-hidden
+            className="w-full h-full object-cover scale-110 blur-3xl animate-fade-in"
+          />
+        </div>
+      )}
+      <div className="absolute inset-0 bg-black/25 pointer-events-none" />
+
       {/* Top Slide Progress Bar */}
       <div className="absolute top-0 inset-x-0 h-1 bg-black/40 z-30 pointer-events-none">
         <div
@@ -286,7 +343,7 @@ export function SlideshowClient({
       </div>
 
       {/* Top Overlay Bar */}
-      <div className="relative z-20 flex items-center justify-between px-6 sm:px-8 py-5 bg-gradient-to-b from-black/70 to-transparent">
+      <div className="absolute top-0 inset-x-0 z-30 flex items-center justify-between px-6 sm:px-8 pt-4 pb-10 bg-gradient-to-b from-black/60 to-transparent pointer-events-none">
         <div className="flex items-center gap-3">
           <MonogramLogo size={42} color="#fbead6" />
           <div>
@@ -311,7 +368,7 @@ export function SlideshowClient({
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className={`flex items-center gap-2 pointer-events-auto ${controlsClass}`}>
           {/* Pause / Resume Button */}
           <button
             onClick={() => setIsPaused((p) => !p)}
@@ -337,14 +394,14 @@ export function SlideshowClient({
         <>
           <button
             onClick={prevSlide}
-            className="absolute left-3 top-1/2 -translate-y-1/2 z-30 p-2.5 sm:p-3 rounded-full bg-black/35 hover:bg-black/70 text-white/60 hover:text-white backdrop-blur-md transition-all active:scale-90 cursor-pointer border border-white/10"
+            className={`absolute left-3 top-1/2 -translate-y-1/2 z-40 ${controlsClass} p-2.5 sm:p-3 rounded-full bg-black/35 hover:bg-black/70 text-white/60 hover:text-white backdrop-blur-md transition-all active:scale-90 cursor-pointer border border-white/10`}
             title="Foto anterior (Seta Esquerda)"
           >
             <ChevronLeft className="w-6 h-6" />
           </button>
           <button
             onClick={nextSlide}
-            className="absolute right-3 top-1/2 -translate-y-1/2 z-30 p-2.5 sm:p-3 rounded-full bg-black/35 hover:bg-black/70 text-white/60 hover:text-white backdrop-blur-md transition-all active:scale-90 cursor-pointer border border-white/10"
+            className={`absolute right-3 top-1/2 -translate-y-1/2 z-40 ${controlsClass} p-2.5 sm:p-3 rounded-full bg-black/35 hover:bg-black/70 text-white/60 hover:text-white backdrop-blur-md transition-all active:scale-90 cursor-pointer border border-white/10`}
             title="Próxima foto (Seta Direita)"
           >
             <ChevronRight className="w-6 h-6" />
@@ -353,7 +410,7 @@ export function SlideshowClient({
       )}
 
       {/* Main Slideshow Center View */}
-      <div className="flex-1 relative flex items-center justify-center px-4 pb-4 overflow-hidden">
+      <div className="absolute inset-0 z-10 flex items-center justify-center p-3">
         {photos.length === 0 ? (
           <div className="text-center bg-black/40 backdrop-blur-md p-10 rounded-3xl border border-[#cb7d87]/30 max-w-md">
             <Sparkles className="w-12 h-12 text-[#ebca90] mx-auto mb-3" />
@@ -374,7 +431,11 @@ export function SlideshowClient({
                   loop
                   muted
                   playsInline
-                  className="block max-h-[calc(100dvh-6.5rem)] max-w-[calc(100vw-2rem)] w-auto h-auto object-contain rounded-2xl shadow-2xl border border-white/20 transition-opacity duration-500 animate-fade-in"
+                  style={mediaStyle}
+                  onLoadedMetadata={(e) =>
+                    rememberRatio(currentPhoto.id, e.currentTarget.videoWidth, e.currentTarget.videoHeight)
+                  }
+                  className="block max-h-[calc(100dvh-1.5rem)] max-w-[calc(100vw-1.5rem)] w-auto h-auto object-contain rounded-xl shadow-[0_20px_80px_rgba(0,0,0,0.6)] transition-opacity duration-500 animate-fade-in"
                 />
               ) : (
                 /* eslint-disable-next-line @next/next/no-img-element */
@@ -382,7 +443,11 @@ export function SlideshowClient({
                   key={currentPhoto.id}
                   src={currentPhoto.url}
                   alt={currentPhoto.guestName || "Foto do Casamento"}
-                  className="block max-h-[calc(100dvh-6.5rem)] max-w-[calc(100vw-2rem)] w-auto h-auto object-contain rounded-2xl shadow-2xl border border-white/20 transition-opacity duration-500 animate-fade-in"
+                  style={mediaStyle}
+                  onLoad={(e) =>
+                    rememberRatio(currentPhoto.id, e.currentTarget.naturalWidth, e.currentTarget.naturalHeight)
+                  }
+                  className="block max-h-[calc(100dvh-1.5rem)] max-w-[calc(100vw-1.5rem)] w-auto h-auto object-contain rounded-xl shadow-[0_20px_80px_rgba(0,0,0,0.6)] transition-opacity duration-500 animate-fade-in"
                 />
               )}
 
@@ -420,13 +485,16 @@ export function SlideshowClient({
           </div>
         )}
 
-        {/* Multiple Floating Comment Bubbles around the Photo */}
+      </div>
+
+      {/* Floating comment bubbles sit on top of the photo when they overlap it */}
+      <div className="absolute inset-0 z-30 pointer-events-none">
         {displayedBubbles.map((bubble, index) => {
           const slotClass = BALLOON_SLOT_CLASSES[index % BALLOON_SLOT_CLASSES.length];
           return (
             <div
               key={`${currentPhoto.id}-${bubble.id}-${index}`}
-              className={`absolute z-25 max-w-[210px] sm:max-w-[260px] lg:max-w-[300px] xl:max-w-[320px] bg-white/95 backdrop-blur-md rounded-2xl p-3 sm:p-3.5 shadow-2xl border border-[#cb7d87]/35 text-[#353b2a] transition-all duration-700 animate-fade-in select-none ${slotClass}`}
+              className={`absolute max-w-[210px] sm:max-w-[260px] lg:max-w-[300px] xl:max-w-[320px] bg-white/92 backdrop-blur-md rounded-2xl p-3 sm:p-3.5 shadow-[0_12px_40px_rgba(0,0,0,0.45)] border border-[#cb7d87]/35 text-[#353b2a] transition-all duration-700 animate-fade-in select-none ${slotClass}`}
               style={{
                 animationDelay: `${(index + 1) * 140}ms`,
               }}
@@ -459,7 +527,7 @@ export function SlideshowClient({
 
       {/* Bottom Left Live Chat Ticker Card */}
       {chatMessages.length > 0 && (
-        <div className="absolute bottom-6 left-6 z-20 max-w-sm sm:max-w-md bg-black/75 backdrop-blur-md rounded-2xl p-3 sm:p-3.5 border border-[#cb7d87]/40 shadow-2xl text-white animate-fade-in flex items-start gap-3">
+        <div className="absolute bottom-6 left-6 z-30 max-w-sm sm:max-w-md bg-black/75 backdrop-blur-md rounded-2xl p-3 sm:p-3.5 border border-[#cb7d87]/40 shadow-2xl text-white animate-fade-in flex items-start gap-3">
           <div className="w-9 h-9 rounded-xl bg-[#cb7d87] flex items-center justify-center text-white shrink-0 shadow-xs">
             <MessageSquare className="w-4 h-4" />
           </div>
@@ -485,7 +553,7 @@ export function SlideshowClient({
       )}
 
       {/* Corner QR Code Call to Action */}
-      <div className="absolute bottom-6 right-6 z-20 flex items-center gap-4 bg-white/95 text-[#49503b] p-3.5 rounded-2xl shadow-2xl border border-[#cb7d87]/40 backdrop-blur-md">
+      <div className="absolute bottom-6 right-6 z-30 flex items-center gap-4 bg-white/95 text-[#49503b] p-3.5 rounded-2xl shadow-2xl border border-[#cb7d87]/40 backdrop-blur-md">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           src={qrCodeDataUrl}
