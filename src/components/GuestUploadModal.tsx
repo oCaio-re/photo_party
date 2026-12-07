@@ -13,7 +13,8 @@ import {
   User,
   X,
 } from "lucide-react";
-import { DISPLAY_MAX_DIMENSION, DISPLAY_QUALITY, canvasToBlob, filteredCopy, loadPhotoCanvas } from "@/lib/client-compress";
+import { DISPLAY_MAX_DIMENSION, DISPLAY_QUALITY, canvasToBlob, filteredCopy, loadPhotoCanvas, renderFiltered } from "@/lib/client-compress";
+import { preloadOverlayAssets } from "@/lib/photo-overlays";
 import { DEFAULT_PHOTO_FILTER, PHOTO_FILTERS, type PhotoFilterId } from "@/lib/photo-filters";
 import { Dialog } from "@/components/ui/Dialog";
 import { abortStagedUpload, stageUpload, uploadMedia } from "@/lib/client-upload";
@@ -43,6 +44,8 @@ function getVideoDuration(file: File): Promise<number> {
 
 interface GuestUploadModalProps {
   slug: string;
+  /** Event title (e.g. "Caio & Sarah"), written on the photo by the wedding filters */
+  eventTitle?: string;
   tableId?: string;
   tableName?: string;
   onUploadComplete?: () => void;
@@ -52,6 +55,7 @@ interface GuestUploadModalProps {
 
 export function GuestUploadModal({
   slug,
+  eventTitle = "Caio & Sarah",
   tableId,
   tableName,
   onUploadComplete,
@@ -90,6 +94,16 @@ export function GuestUploadModal({
   };
 
   const renderFilter = async (filterId: PhotoFilterId, token = pickTokenRef.current) => {
+    try {
+      await renderFilterUnsafe(filterId, token);
+    } catch (err) {
+      // e.g. the wedding fonts couldn't load: fall back to the unfiltered photo
+      console.warn(`Filter ${filterId} failed:`, err);
+      if (token === pickTokenRef.current) setSelectedFilter((current) => (current === filterId ? "original" : current));
+    }
+  };
+
+  const renderFilterUnsafe = async (filterId: PhotoFilterId, token: number) => {
     const base = baseCanvasRef.current;
     if (!base || rendersRef.current[filterId]) return;
     // Let the "applying" state paint before the pixel work blocks the main thread
@@ -99,7 +113,7 @@ export function GuestUploadModal({
     const blob =
       filterId === "original"
         ? await canvasToBlob(base)
-        : await canvasToBlob(filteredCopy(base, filterId, DISPLAY_MAX_DIMENSION), DISPLAY_QUALITY);
+        : await canvasToBlob(await renderFiltered(base, filterId, eventTitle, DISPLAY_MAX_DIMENSION), DISPLAY_QUALITY);
     if (token !== pickTokenRef.current) return;
     storeRender(filterId, blob);
   };
@@ -133,6 +147,11 @@ export function GuestUploadModal({
   const [selectedMoment, setSelectedMoment] = useState<string>(() => getCurrentActiveMomentId(moments));
   // Screens of the flow, as in a social app: pick → edit (filters) → share (caption) → success
   const [step, setStep] = useState<"edit" | "share">("edit");
+
+  // Fonts and peonies of the wedding filters, fetched as soon as the flow opens
+  useEffect(() => {
+    if (isOpen) preloadOverlayAssets();
+  }, [isOpen]);
 
   // Fetch available quests
   useEffect(() => {
@@ -258,9 +277,14 @@ export function GuestUploadModal({
       // Small previews of every Photo Filter for the picker
       const thumbBase = filteredCopy(base, "original", 200);
       const thumbs: Partial<Record<PhotoFilterId, string>> = {};
-      for (const { id } of PHOTO_FILTERS) {
-        thumbs[id] = filteredCopy(thumbBase, id).toDataURL("image/jpeg", 0.8);
-      }
+      await Promise.all(
+        PHOTO_FILTERS.map(async ({ id }) => {
+          // A wedding overlay that fails to draw (e.g. offline) only costs its thumbnail
+          const thumb = await renderFiltered(thumbBase, id, eventTitle).catch(() => null);
+          if (thumb) thumbs[id] = thumb.toDataURL("image/jpeg", 0.8);
+        })
+      );
+      if (token !== pickTokenRef.current) return;
       setFilterThumbs(thumbs);
 
       const originalBlob = await canvasToBlob(base);

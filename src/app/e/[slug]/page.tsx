@@ -98,6 +98,7 @@ export default async function EventPage({ params, searchParams }: EventPageProps
       {/* Centered Floating Upload Action Button and Modal */}
       <GuestUploadModal
         slug={event.slug}
+        eventTitle={event.title}
         tableId={currentTable?.id}
         tableName={currentTable?.identifier}
         isUploadClosed={isClosed}

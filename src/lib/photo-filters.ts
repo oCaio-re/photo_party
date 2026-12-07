@@ -6,6 +6,9 @@
 
 export type PhotoFilterId =
   | "original"
+  | "casal"
+  | "polaroid"
+  | "monograma"
   | "analogico"
   | "dourado"
   | "rose"
@@ -15,6 +18,9 @@ export type PhotoFilterId =
   | "sepia"
   | "pb"
   | "noir";
+
+/** Wedding element drawn over the photo after its colors (see lib/photo-overlays) */
+export type PhotoOverlayId = "assinatura" | "polaroid" | "monograma";
 
 interface FilterRecipe {
   /** Grayscale before the rest of the recipe */
@@ -36,8 +42,32 @@ interface FilterRecipe {
   vignette?: number;
 }
 
-export const PHOTO_FILTERS: Array<{ id: PhotoFilterId; name: string; recipe: FilterRecipe | null }> = [
+export const PHOTO_FILTERS: Array<{
+  id: PhotoFilterId;
+  name: string;
+  recipe: FilterRecipe | null;
+  overlay?: PhotoOverlayId;
+}> = [
   { id: "original", name: "Original", recipe: null },
+  // Wedding filters: the invitation's colors and script, its peonies and the couple's monogram
+  {
+    id: "casal",
+    name: "Caio & Sarah",
+    recipe: { saturation: 1.06, contrast: 1.04, multiply: [1.06, 1.0, 0.95], offset: [10, 3, 8], fade: 8, vignette: 0.12 },
+    overlay: "assinatura",
+  },
+  {
+    id: "polaroid",
+    name: "Polaroid",
+    recipe: { saturation: 0.92, contrast: 0.96, multiply: [1.05, 1.0, 0.92], offset: [10, 6, 4], fade: 20, grain: 6 },
+    overlay: "polaroid",
+  },
+  {
+    id: "monograma",
+    name: "Monograma",
+    recipe: { saturation: 1.02, contrast: 1.06, multiply: [1.04, 1.0, 0.96], offset: [6, 3, 3], fade: 6, vignette: 0.18 },
+    overlay: "monograma",
+  },
   // The app's original film preset: warm golden cast, matte shadows, grain and a soft vignette
   {
     id: "analogico",

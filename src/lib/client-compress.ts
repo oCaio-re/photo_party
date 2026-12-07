@@ -1,4 +1,5 @@
-import { applyPhotoFilter, type PhotoFilterId } from "./photo-filters";
+import { PHOTO_FILTERS, applyPhotoFilter, type PhotoFilterId } from "./photo-filters";
+import { applyOverlay } from "./photo-overlays";
 
 /**
  * Client-side image normalization: phone photos (15-25MB) are downscaled and re-encoded
@@ -69,6 +70,21 @@ export function filteredCopy(base: HTMLCanvasElement, filterId: PhotoFilterId, m
   const canvas = drawScaled(base, base.width, base.height, maxDimension);
   applyPhotoFilter(canvas.getContext("2d")!, canvas.width, canvas.height, filterId);
   return canvas;
+}
+
+/**
+ * `filteredCopy` plus the Photo Filter's wedding overlay (names, frame, peonies), if it has
+ * one. The result can be larger than `base` for overlays that add a border.
+ */
+export async function renderFiltered(
+  base: HTMLCanvasElement,
+  filterId: PhotoFilterId,
+  eventTitle: string,
+  maxDimension = Infinity
+): Promise<HTMLCanvasElement> {
+  const canvas = filteredCopy(base, filterId, maxDimension);
+  const overlay = PHOTO_FILTERS.find((f) => f.id === filterId)?.overlay;
+  return overlay ? applyOverlay(canvas, overlay, eventTitle) : canvas;
 }
 
 /** Encodes a canvas as WebP, or JPEG where WebP encoding is unsupported. */
