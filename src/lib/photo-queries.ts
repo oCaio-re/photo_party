@@ -1,6 +1,7 @@
 import { and, count, desc, eq, gt, inArray, isNotNull, lt, lte, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { photos, tables, photoComments } from "@/db/schema";
+import { mediaUrl } from "@/lib/media-url";
 
 export type PhotoStatus = "approved" | "pending" | "hidden";
 
@@ -112,6 +113,7 @@ export async function listEventPhotos(options: ListPhotosOptions) {
   return {
     photos: page.map((p) => ({
       ...p,
+      url: mediaUrl(p.url),
       mediaType: (p.mediaType as "photo" | "video") || "photo",
     })),
     nextCursor,
@@ -155,7 +157,7 @@ export async function getGalleryFacets(eventId: string): Promise<GalleryFacets> 
   return {
     totalApproved: totals[0]?.total ?? 0,
     momentCounts: Object.fromEntries(momentRows.map((r) => [r.moment as string, r.total])),
-    momentCovers: Object.fromEntries(coverRows.map((r) => [r.moment as string, r.url])),
+    momentCovers: Object.fromEntries(coverRows.map((r) => [r.moment as string, mediaUrl(r.url)])),
     tables: tableRows.map((r) => r.identifier),
   };
 }

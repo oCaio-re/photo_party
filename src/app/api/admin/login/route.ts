@@ -1,39 +1,43 @@
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import {
-  ADMIN_USERS,
   ADMIN_COOKIE_NAME,
   createSessionToken,
+  isAdminLoginConfigured,
+  verifyAdminCredentials,
 } from "@/lib/auth";
+import { TOO_MANY_REQUESTS, clientIp, rateLimit } from "@/lib/rate-limit";
 
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.json();
-    const { username, password } = body;
+    // Brute-force guard: 8 attempts per 15 minutes from one address
+    if (!rateLimit(`login:${clientIp(request)}`, 8, 15 * 60 * 1000)) {
+      return NextResponse.json({ error: TOO_MANY_REQUESTS }, { status: 429 });
+    }
 
-    if (!username || !password) {
+    if (!isAdminLoginConfigured()) {
+      console.error("Admin login is not configured: set ADMIN_PASSWORD and ADMIN_SESSION_SECRET");
       return NextResponse.json(
-        { error: "Informe o usuário e a senha." },
-        { status: 400 }
+        { error: "O acesso dos anfitriões ainda não foi configurado." },
+        { status: 503 }
       );
     }
 
-    const normalizedUser = String(username).toLowerCase().trim();
-    const validPassword = ADMIN_USERS[normalizedUser];
+    const body = await request.json().catch(() => ({}));
+    const username = typeof body.username === "string" ? body.username : "";
+    const password = typeof body.password === "string" ? body.password : "";
 
-    if (!validPassword || validPassword !== String(password).trim()) {
-      return NextResponse.json(
-        { error: "Usuário ou senha incorretos." },
-        { status: 401 }
-      );
+    if (!username.trim() || !password) {
+      return NextResponse.json({ error: "Informe o usuário e a senha." }, { status: 400 });
     }
 
-    const displayName =
-      normalizedUser.charAt(0).toUpperCase() + normalizedUser.slice(1);
-    const sessionToken = createSessionToken(normalizedUser);
+    const user = verifyAdminCredentials(username, password);
+    if (!user) {
+      return NextResponse.json({ error: "Usuário ou senha incorretos." }, { status: 401 });
+    }
 
     const cookieStore = await cookies();
-    cookieStore.set(ADMIN_COOKIE_NAME, sessionToken, {
+    cookieStore.set(ADMIN_COOKIE_NAME, createSessionToken(user), {
       httpOnly: true,
       secure: process.env.NODE_ENV === "production",
       sameSite: "lax",
@@ -43,13 +47,10 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({
       success: true,
-      username: displayName,
+      username: user.charAt(0).toUpperCase() + user.slice(1),
     });
   } catch (error) {
     console.error("Login error:", error);
-    return NextResponse.json(
-      { error: "Erro interno no servidor." },
-      { status: 500 }
-    );
+    return NextResponse.json({ error: "Erro interno no servidor." }, { status: 500 });
   }
 }

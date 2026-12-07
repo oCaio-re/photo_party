@@ -6,6 +6,7 @@ import { events, tables, photos } from "@/db/schema";
 import { eq, and, asc, sql } from "drizzle-orm";
 import { generateQrCodeDataUrl } from "@/lib/qrcode";
 import { GuestbookClient, GuestbookEntry } from "./GuestbookClient";
+import { mediaUrl } from "@/lib/media-url";
 
 export const dynamic = "force-dynamic";
 
@@ -63,7 +64,7 @@ export default async function GuestbookPage({ params }: GuestbookPageProps) {
 
       return {
         id: item.id,
-        url: item.url,
+        url: mediaUrl(item.url),
         mediaType: (item.mediaType as "photo" | "video") || "photo",
         guestName: item.guestName,
         message: item.message,

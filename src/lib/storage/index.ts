@@ -9,6 +9,7 @@ import {
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { Readable } from "stream";
+import { MEDIA_PATH_PREFIX } from "@/lib/media-url";
 
 export interface StoredFile {
   body: Readable;
@@ -248,9 +249,8 @@ class R2StorageProvider implements StorageProvider {
 
   getPublicUrl(storagePath: string): string {
     const safeKey = path.basename(storagePath);
-    return this.publicUrlBase
-      ? `${this.publicUrlBase.replace(/\/$/, "")}/${safeKey}`
-      : `/api/photos/view/${safeKey}`;
+    // Served through our own /fotos rewrite (see lib/media-url), cached by Vercel's CDN
+    return this.publicUrlBase ? `${MEDIA_PATH_PREFIX}/${safeKey}` : `/api/photos/view/${safeKey}`;
   }
 
   async createUploadUrl(key: string, contentType: string, expiresInSeconds = 600): Promise<string> {

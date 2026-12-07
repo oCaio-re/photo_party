@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isHostRequest } from "@/lib/auth";
 import { db } from "@/db";
 import { events, photos, tables } from "@/db/schema";
 import { eq, and, asc } from "drizzle-orm";
@@ -15,14 +16,6 @@ export const maxDuration = 300;
  */
 const BUNDLE_PART_SIZE = 150;
 
-function verifyHostKey(request: NextRequest, hostKey: string): boolean {
-  const authHeader = request.headers.get("authorization");
-  const url = new URL(request.url);
-  const keyParam = url.searchParams.get("key");
-  const providedKey = authHeader?.replace(/^Bearer\s+/i, "") || keyParam;
-  return Boolean(providedKey && providedKey === hostKey);
-}
-
 export async function GET(
   request: NextRequest,
   context: { params: Promise<{ slug: string }> }
@@ -36,7 +29,7 @@ export async function GET(
       return NextResponse.json({ error: "Evento não encontrado" }, { status: 404 });
     }
 
-    if (!verifyHostKey(request, event.hostKey)) {
+    if (!isHostRequest(request, event.hostKey)) {
       return NextResponse.json({ error: "Não autorizado" }, { status: 401 });
     }
 

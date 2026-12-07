@@ -3,11 +3,12 @@ import { db } from "@/db";
 import { events, tables, photos } from "@/db/schema";
 import { eq, desc, sql } from "drizzle-orm";
 import { parseMomentsConfig } from "@/lib/moments";
-import { getAdminSession } from "@/lib/auth";
+import { getAdminSession, safeEqual } from "@/lib/auth";
 import { headers } from "next/headers";
 import { generateQrCodeDataUrl } from "@/lib/qrcode";
 import { originFromHeaders, tableGuestUrl } from "@/lib/public-origin";
 import { HostAdminClient } from "./HostAdminClient";
+import { mediaUrl } from "@/lib/media-url";
 
 export const dynamic = "force-dynamic";
 
@@ -28,7 +29,7 @@ export default async function AdminPage({ params, searchParams }: AdminPageProps
   }
 
   const isAuthorized = Boolean(
-    (session && session.role === "host") || (key && key === event.hostKey)
+    (session && session.role === "host") || (key && safeEqual(key, event.hostKey))
   );
 
   if (!isAuthorized) {
@@ -79,7 +80,7 @@ export default async function AdminPage({ params, searchParams }: AdminPageProps
 
   const formattedPhotos = allPhotos.map((p) => ({
     id: p.id,
-    url: p.url,
+    url: mediaUrl(p.url),
     guestName: p.guestName,
     message: p.message,
     status: p.status,

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isHostRequest } from "@/lib/auth";
 import { db } from "@/db";
 import { events, photoComments } from "@/db/schema";
 import { eq, and } from "drizzle-orm";
@@ -26,10 +27,7 @@ export async function DELETE(
       return NextResponse.json({ error: "Comentário não encontrado" }, { status: 404 });
     }
 
-    const authHeader = request.headers.get("authorization");
-    const keyParam = searchParams.get("key");
-    const providedKey = authHeader?.replace(/^Bearer\s+/i, "") || keyParam;
-    const isHost = Boolean(providedKey && providedKey === event.hostKey);
+    const isHost = isHostRequest(request, event.hostKey);
 
     const guestSessionId = (
       request.headers.get("x-guest-session-id") ||

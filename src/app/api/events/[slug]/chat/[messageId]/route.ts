@@ -1,15 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isHostRequest } from "@/lib/auth";
 import { db } from "@/db";
 import { events, chatMessages } from "@/db/schema";
 import { eq, and } from "drizzle-orm";
-
-function verifyHostKey(request: NextRequest, hostKey: string): boolean {
-  const authHeader = request.headers.get("authorization");
-  const url = new URL(request.url);
-  const keyParam = url.searchParams.get("key");
-  const providedKey = authHeader?.replace(/^Bearer\s+/i, "") || keyParam;
-  return Boolean(providedKey && providedKey === hostKey);
-}
 
 export async function DELETE(
   request: NextRequest,
@@ -33,7 +26,7 @@ export async function DELETE(
       return NextResponse.json({ error: "Mensagem não encontrada" }, { status: 404 });
     }
 
-    const isHost = verifyHostKey(request, event.hostKey);
+    const isHost = isHostRequest(request, event.hostKey);
     const url = new URL(request.url);
     const guestSessionId =
       request.headers.get("x-guest-session-id") || url.searchParams.get("guestSessionId");

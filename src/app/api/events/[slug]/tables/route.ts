@@ -1,18 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isHostRequest } from "@/lib/auth";
 import { db } from "@/db";
 import { events, tables } from "@/db/schema";
 import { eq, inArray } from "drizzle-orm";
 import { generateQrCodeDataUrl } from "@/lib/qrcode";
 import crypto from "crypto";
 import { resolvePublicOrigin, tableGuestUrl } from "@/lib/public-origin";
-
-function verifyHostKey(request: NextRequest, hostKey: string): boolean {
-  const authHeader = request.headers.get("authorization");
-  const url = new URL(request.url);
-  const keyParam = url.searchParams.get("key");
-  const providedKey = authHeader?.replace(/^Bearer\s+/i, "") || keyParam;
-  return Boolean(providedKey && providedKey === hostKey);
-}
 
 export async function GET(
   request: NextRequest,
@@ -65,7 +58,7 @@ export async function POST(
       return NextResponse.json({ error: "Evento não encontrado" }, { status: 404 });
     }
 
-    if (!verifyHostKey(request, event.hostKey)) {
+    if (!isHostRequest(request, event.hostKey)) {
       return NextResponse.json({ error: "Não autorizado" }, { status: 401 });
     }
 
@@ -144,7 +137,7 @@ export async function PUT(
       return NextResponse.json({ error: "Evento não encontrado" }, { status: 404 });
     }
 
-    if (!verifyHostKey(request, event.hostKey)) {
+    if (!isHostRequest(request, event.hostKey)) {
       return NextResponse.json({ error: "Não autorizado" }, { status: 401 });
     }
 

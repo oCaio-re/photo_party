@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
+import { TOO_MANY_REQUESTS, clientIp, rateLimit } from "@/lib/rate-limit";
+import { isHostRequest } from "@/lib/auth";
 import { db } from "@/db";
 import { events, photos, photoComments } from "@/db/schema";
 import { eq, and, asc, sql } from "drizzle-orm";
@@ -32,10 +34,11 @@ export async function GET(
       ""
     ).trim();
 
-    const authHeader = request.headers.get("authorization");
-    const keyParam = searchParams.get("key");
-    const providedKey = authHeader?.replace(/^Bearer\s+/i, "") || keyParam;
-    const isHost = Boolean(providedKey && providedKey === event.hostKey);
+    const isHost = isHostRequest(request, event.hostKey);
+    // Pending or hidden Photos are only visible to Hosts, and so are their comments
+    if (photo.status !== "approved" && !isHost) {
+      return NextResponse.json({ error: "Foto não encontrada" }, { status: 404 });
+    }
 
     const comments = await db
       .select({
@@ -89,7 +92,7 @@ export async function POST(
       .from(photos)
       .where(and(eq(photos.id, photoId), eq(photos.eventId, event.id)))
       .limit(1);
-    if (!photo) {
+    if (!photo || photo.status !== "approved") {
       return NextResponse.json({ error: "Foto não encontrada" }, { status: 404 });
     }
 
@@ -105,6 +108,13 @@ export async function POST(
         { error: "Sessão de convidado inválida" },
         { status: 400 }
       );
+    }
+
+    if (
+      !rateLimit(`comment:${guestSessionId}`, 15, 60_000) ||
+      !rateLimit(`comment-ip:${clientIp(request)}`, 300, 60_000)
+    ) {
+      return NextResponse.json({ error: TOO_MANY_REQUESTS }, { status: 429 });
     }
 
     const guestName = (body.guestName || "").trim();

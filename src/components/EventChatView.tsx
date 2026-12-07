@@ -6,8 +6,8 @@ import { ensureGuestSessionId, useGuestIdentity, useStoredValue } from "@/hooks/
 
 export interface ChatMessageItem {
   id: string;
-  eventId: string;
-  guestSessionId: string;
+  /** Sent by this device's Guest (the server never shares other Guests' session ids) */
+  isMine: boolean;
   guestName: string;
   tableIdentifier: string | null;
   message: string;
@@ -75,7 +75,9 @@ export function EventChatView({
 
   const fetchMessages = useCallback(async () => {
     try {
-      const res = await fetch(`/api/events/${slug}/chat`);
+      const res = await fetch(`/api/events/${slug}/chat`, {
+        headers: guestSessionId ? { "x-guest-session-id": guestSessionId } : undefined,
+      });
       if (res.ok) {
         const data = await res.json();
         setMessages(data.messages || []);
@@ -85,15 +87,23 @@ export function EventChatView({
     } finally {
       setIsLoading(false);
     }
-  }, [slug]);
+  }, [slug, guestSessionId]);
 
-  // Initial fetch (deferred a tick so no state is set synchronously) and polling every 4 seconds
+  // Initial fetch (deferred a tick so no state is set synchronously), then polling every
+  // 5 seconds while the page is visible; a hidden page catches up when shown again
   useEffect(() => {
     const initial = setTimeout(fetchMessages, 0);
-    const interval = setInterval(fetchMessages, 4000);
+    const interval = setInterval(() => {
+      if (!document.hidden) void fetchMessages();
+    }, 5000);
+    const onVisible = () => {
+      if (!document.hidden) void fetchMessages();
+    };
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       clearTimeout(initial);
       clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVisible);
     };
   }, [fetchMessages]);
 
@@ -250,7 +260,7 @@ export function EventChatView({
           </div>
         ) : (
           messages.map((msg) => {
-            const isMe = msg.guestSessionId === guestSessionId;
+            const isMe = msg.isMine;
             return (
               <div
                 key={msg.id}

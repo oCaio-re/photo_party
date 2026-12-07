@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { TOO_MANY_REQUESTS, clientIp, rateLimit } from "@/lib/rate-limit";
 import { db } from "@/db";
 import { events, photos, photoLikes } from "@/db/schema";
 import { eq, and, sql } from "drizzle-orm";
@@ -21,7 +22,8 @@ export async function POST(
       .from(photos)
       .where(and(eq(photos.id, photoId), eq(photos.eventId, event.id)))
       .limit(1);
-    if (!photo) {
+    // Only Photos Guests can see can be liked
+    if (!photo || photo.status !== "approved") {
       return NextResponse.json({ error: "Foto não encontrada" }, { status: 404 });
     }
 
@@ -37,6 +39,13 @@ export async function POST(
         { error: "Sessão de convidado inválida" },
         { status: 400 }
       );
+    }
+
+    if (
+      !rateLimit(`like:${guestSessionId}`, 120, 60_000) ||
+      !rateLimit(`like-ip:${clientIp(request)}`, 2000, 60_000)
+    ) {
+      return NextResponse.json({ error: TOO_MANY_REQUESTS }, { status: 429 });
     }
 
     // Check if like exists

@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isHostRequest } from "@/lib/auth";
 import { db } from "@/db";
 import { events } from "@/db/schema";
 import { eq } from "drizzle-orm";
 import { parseMomentsConfig } from "@/lib/moments";
-import { ADMIN_COOKIE_NAME, verifySessionToken } from "@/lib/auth";
 import {
   getGalleryFacets,
   getRecentCommentsByPhoto,
@@ -41,13 +41,7 @@ export async function GET(
       return NextResponse.json({ error: "Evento não encontrado" }, { status: 404 });
     }
 
-    // Check host key or admin session
-    const authHeader = request.headers.get("authorization");
-    const keyParam = searchParams.get("key");
-    const providedKey = authHeader?.replace(/^Bearer\s+/i, "") || keyParam;
-    const token = request.cookies.get(ADMIN_COOKIE_NAME)?.value;
-    const isHost =
-      Boolean(providedKey && providedKey === event.hostKey) || Boolean(token && verifySessionToken(token));
+    const isHost = isHostRequest(request, event.hostKey);
 
     const guestSessionId =
       request.headers.get("x-guest-session-id") ||

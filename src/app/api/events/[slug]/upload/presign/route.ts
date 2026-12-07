@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { TOO_MANY_REQUESTS, clientIp, rateLimit } from "@/lib/rate-limit";
 import { db } from "@/db";
 import { events, pendingUploads } from "@/db/schema";
 import { eq } from "drizzle-orm";
@@ -30,6 +31,16 @@ export async function POST(
     const blockReason = getUploadBlockReason(event);
     if (blockReason) {
       return NextResponse.json({ error: blockReason }, { status: 403 });
+    }
+
+    // Generous for real Guests (each photo may take 2-3 slots), tight enough to stop floods.
+    // Guests on the venue Wi-Fi share one address, hence the high per-address limit.
+    const sessionId = request.headers.get("x-guest-session-id")?.trim() || "none";
+    if (
+      !rateLimit(`presign:${sessionId}`, 60, 5 * 60_000) ||
+      !rateLimit(`presign-ip:${clientIp(request)}`, 1500, 5 * 60_000)
+    ) {
+      return NextResponse.json({ error: TOO_MANY_REQUESTS }, { status: 429 });
     }
 
     const storage = getStorageProvider();

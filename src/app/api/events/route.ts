@@ -4,9 +4,14 @@ import { events, tables, photoQuests } from "@/db/schema";
 import { DEFAULT_WEDDING_QUESTS } from "@/lib/default-quests";
 import { eq } from "drizzle-orm";
 import crypto from "crypto";
+import { getAdminSession } from "@/lib/auth";
 
+/** Creates an Event. Hosts only (signed admin session). */
 export async function POST(request: NextRequest) {
   try {
+    if (!(await getAdminSession())) {
+      return NextResponse.json({ error: "Não autorizado" }, { status: 401 });
+    }
 
     const body = await request.json();
     const { title, slug: customSlug, moderationPolicy = "immediate", uploadHours } = body;

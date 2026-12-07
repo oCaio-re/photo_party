@@ -144,8 +144,19 @@ export function useGalleryPhotos(options: {
       }
     };
 
-    const interval = setInterval(poll, POLL_INTERVAL_MS);
-    return () => clearInterval(interval);
+    // Phones in a pocket or on another app stop polling (saves their data and the
+    // server's quota) and catch up as soon as the page is visible again
+    const interval = setInterval(() => {
+      if (!document.hidden) void poll();
+    }, POLL_INTERVAL_MS);
+    const onVisible = () => {
+      if (!document.hidden) void poll();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   }, [fetchPage, query]);
 
   const isSwitching = loaded.query !== query;

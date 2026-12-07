@@ -1,20 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isHostRequest } from "@/lib/auth";
 import { db } from "@/db";
 import { events } from "@/db/schema";
 import { eq } from "drizzle-orm";
 
-import { ADMIN_COOKIE_NAME, verifySessionToken } from "@/lib/auth";
-
-function verifyHostKey(request: NextRequest, hostKey: string): boolean {
-  const token = request.cookies.get(ADMIN_COOKIE_NAME)?.value;
-  if (token && verifySessionToken(token)) return true;
-
-  const authHeader = request.headers.get("authorization");
-  const url = new URL(request.url);
-  const keyParam = url.searchParams.get("key");
-  const providedKey = authHeader?.replace(/^Bearer\s+/i, "") || keyParam;
-  return Boolean(providedKey && providedKey === hostKey);
-}
 
 export async function PATCH(
   request: NextRequest,
@@ -28,7 +17,7 @@ export async function PATCH(
       return NextResponse.json({ error: "Evento não encontrado" }, { status: 404 });
     }
 
-    if (!verifyHostKey(request, event.hostKey)) {
+    if (!isHostRequest(request, event.hostKey)) {
       return NextResponse.json({ error: "Não autorizado" }, { status: 401 });
     }
 
