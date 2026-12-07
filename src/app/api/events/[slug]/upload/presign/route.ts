@@ -5,7 +5,7 @@ import { events, pendingUploads } from "@/db/schema";
 import { eq } from "drizzle-orm";
 import crypto from "crypto";
 import { getStorageProvider } from "@/lib/storage";
-import { MAX_UPLOAD_BYTES, extensionForMime } from "@/lib/file-security";
+import { extensionForMime, fileTooLargeError, maxUploadBytes } from "@/lib/file-security";
 import { getUploadBlockReason } from "@/lib/uploads";
 
 /**
@@ -60,8 +60,9 @@ export async function POST(
       );
     }
 
-    if (!Number.isFinite(size) || size <= 0 || size > MAX_UPLOAD_BYTES) {
-      return NextResponse.json({ error: "O arquivo excede o tamanho máximo de 15MB" }, { status: 400 });
+    const mediaType = contentType.startsWith("video/") ? "video" : "photo";
+    if (!Number.isFinite(size) || size <= 0 || size > maxUploadBytes(mediaType)) {
+      return NextResponse.json({ error: fileTooLargeError(mediaType) }, { status: 400 });
     }
 
     const key = `${crypto.randomUUID()}.${extension}`;

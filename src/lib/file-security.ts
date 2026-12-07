@@ -100,7 +100,25 @@ export function isAllowedMimeType(mime: string): boolean {
   return ALLOWED_MIME_TYPES.has(mime.toLowerCase());
 }
 
-export const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
+/** Photos are compressed in the browser first, so a real one is far below this. */
+export const MAX_PHOTO_BYTES = 15 * 1024 * 1024;
+/**
+ * Videos are limited by duration (MAX_VIDEO_SECONDS, checked in the browser), not size:
+ * a 30s 4K clip from a recent phone can pass 200MB. This cap only stops absurd files.
+ */
+export const MAX_VIDEO_BYTES = 600 * 1024 * 1024;
+/** Longest video clip a Guest may share. */
+export const MAX_VIDEO_SECONDS = 30;
+
+export function maxUploadBytes(mediaType: "photo" | "video"): number {
+  return mediaType === "video" ? MAX_VIDEO_BYTES : MAX_PHOTO_BYTES;
+}
+
+export function fileTooLargeError(mediaType: "photo" | "video"): string {
+  return mediaType === "video"
+    ? `O vídeo é grande demais. Vídeos podem ter até ${MAX_VIDEO_SECONDS} segundos.`
+    : "A foto é grande demais. Tente enviar novamente.";
+}
 
 const EXTENSION_BY_MIME: Record<string, string> = {
   "image/jpeg": "jpg",

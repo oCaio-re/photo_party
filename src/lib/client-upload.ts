@@ -35,7 +35,8 @@ const UNREACHABLE_MESSAGE =
 
 // Vercel caps function request bodies at ~4.5MB; leave headroom for the multipart envelope
 const SERVER_UPLOAD_MAX_BYTES = 4 * 1024 * 1024;
-const UPLOAD_TIMEOUT_MS = 3 * 60 * 1000;
+// A long video on a weak connection can take minutes; only a stalled request should fail
+const UPLOAD_TIMEOUT_MS = 10 * 60 * 1000;
 
 /** A request that never got an HTTP response (offline, blocked by CORS, DNS, dropped connection). */
 class UploadNetworkError extends Error {

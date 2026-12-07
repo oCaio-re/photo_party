@@ -3,7 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { pendingUploads, photos, tables, photoQuests, type Event } from "@/db/schema";
 import { getStorageProvider } from "@/lib/storage";
-import { MAX_UPLOAD_BYTES, validateMediaBuffer } from "@/lib/file-security";
+import { MAX_PHOTO_BYTES, validateMediaBuffer } from "@/lib/file-security";
 import { isPhotoFilterId } from "@/lib/photo-filters";
 
 /** Returns a guest-facing reason when the Event is not accepting uploads. */
@@ -58,7 +58,7 @@ export async function claimOriginal(storage: Storage, eventId: string, key: unkn
   try {
     const file = await inspectStoredFile(storage, key);
     if (!file) return null;
-    if (file.size > MAX_UPLOAD_BYTES || !file.valid || file.mediaType !== "photo") {
+    if (file.size > MAX_PHOTO_BYTES || !file.valid || file.mediaType !== "photo") {
       await storage.deleteFile(key);
       return null;
     }

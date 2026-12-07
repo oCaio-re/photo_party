@@ -3,7 +3,7 @@ import { db } from "@/db";
 import { events } from "@/db/schema";
 import { eq } from "drizzle-orm";
 import { getStorageProvider } from "@/lib/storage";
-import { MAX_UPLOAD_BYTES, validateMediaBuffer } from "@/lib/file-security";
+import { MAX_PHOTO_BYTES, fileTooLargeError, maxUploadBytes, validateMediaBuffer } from "@/lib/file-security";
 import {
   DIRECT_UPLOAD_KEY,
   claimOriginal,
@@ -73,11 +73,12 @@ export async function POST(
           return NextResponse.json({ error: "Arquivo não encontrado. Tente enviar novamente." }, { status: 400 });
         }
 
-        if (file.size > MAX_UPLOAD_BYTES || !file.valid) {
+        const tooLarge = file.size > maxUploadBytes(file.mediaType);
+        if (tooLarge || !file.valid) {
           await storage.deleteFile(key);
           if (originalKey) await releasePendingUpload(event.id, originalKey);
           return NextResponse.json(
-            { error: file.size > MAX_UPLOAD_BYTES ? "O arquivo excede o tamanho máximo de 15MB" : INVALID_MEDIA_ERROR },
+            { error: tooLarge ? fileTooLargeError(file.mediaType) : INVALID_MEDIA_ERROR },
             { status: 400 }
           );
         }
@@ -112,8 +113,9 @@ export async function POST(
       return NextResponse.json({ error: "Nenhum arquivo enviado" }, { status: 400 });
     }
 
-    if (file.size > MAX_UPLOAD_BYTES) {
-      return NextResponse.json({ error: "O arquivo excede o tamanho máximo de 15MB" }, { status: 400 });
+    // Multipart fallback: Vercel caps the body near 4.5MB anyway
+    if (file.size > MAX_PHOTO_BYTES) {
+      return NextResponse.json({ error: fileTooLargeError(file.type.startsWith("video/") ? "video" : "photo") }, { status: 400 });
     }
 
     const buffer = Buffer.from(await file.arrayBuffer());
@@ -130,7 +132,7 @@ export async function POST(
     // Unfiltered original of a filtered Photo (best effort, like the direct flow)
     let originalStoragePath: string | null = null;
     const original = formData.get("original");
-    if (mediaType === "photo" && original instanceof File && original.size <= MAX_UPLOAD_BYTES) {
+    if (mediaType === "photo" && original instanceof File && original.size <= MAX_PHOTO_BYTES) {
       const originalBuffer = Buffer.from(await original.arrayBuffer());
       const check = validateMediaBuffer(originalBuffer);
       if (check.valid && check.mediaType === "photo") {

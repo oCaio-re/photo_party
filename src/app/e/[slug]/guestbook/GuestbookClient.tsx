@@ -132,7 +132,7 @@ export function GuestbookClient({
                           />
                           <span className="absolute top-2 left-2 text-[11px] font-semibold bg-black/70 text-white px-2 py-0.5 rounded-full flex items-center gap-1 print:hidden">
                             <Video className="w-3 h-3 text-[#ebca90]" />
-                            <span>Vídeo (15s)</span>
+                            <span>Vídeo</span>
                           </span>
                         </div>
                       ) : (

@@ -4,7 +4,6 @@ import React, { useState, useRef, useEffect } from "react";
 import {
   AlertCircle,
   Camera,
-  Check,
   ChevronLeft,
   ImageIcon,
   MapPin,
@@ -18,6 +17,9 @@ import { preloadOverlayAssets } from "@/lib/photo-overlays";
 import { DEFAULT_PHOTO_FILTER, PHOTO_FILTERS, type PhotoFilterId } from "@/lib/photo-filters";
 import { Dialog } from "@/components/ui/Dialog";
 import { abortStagedUpload, stageUpload, uploadMedia } from "@/lib/client-upload";
+import { compressVideo } from "@/lib/client-video";
+import { MAX_VIDEO_SECONDS } from "@/lib/file-security";
+import { UploadProgressPills, type UploadJob } from "@/components/UploadProgressPills";
 import { ensureGuestSessionId, rememberMyPhoto, useGuestIdentity } from "@/hooks/useGuestIdentity";
 import {
   WeddingMomentConfig,
@@ -40,6 +42,50 @@ function getVideoDuration(file: File): Promise<number> {
     };
     video.src = tempUrl;
   });
+}
+
+/**
+ * A picked video being shrunk on the phone (see compressVideo); as soon as that ends it
+ * starts uploading, so publishing usually finds it already on its way.
+ */
+interface VideoPrep {
+  promise: Promise<Blob>;
+  controller: AbortController;
+  progress: number;
+  listeners: Set<(fraction: number) => void>;
+}
+
+function startVideoPrep(slug: string, file: File, guestSessionId: string): VideoPrep {
+  const prep: VideoPrep = {
+    controller: new AbortController(),
+    progress: 0,
+    listeners: new Set(),
+    promise: Promise.resolve(file),
+  };
+  prep.promise = compressVideo(file, {
+    signal: prep.controller.signal,
+    onProgress: (fraction) => {
+      prep.progress = fraction;
+      prep.listeners.forEach((listener) => listener(fraction));
+    },
+  }).then((blob) => {
+    prep.progress = 1;
+    if (!prep.controller.signal.aborted) stageUpload(slug, blob, uploadFilename(blob, "clip.mp4"), guestSessionId);
+    return blob;
+  });
+  // Cancelling rejects it; whoever awaits it handles that
+  prep.promise.catch(() => {});
+  return prep;
+}
+
+function cancelVideoPrep(prep: VideoPrep) {
+  prep.controller.abort();
+  prep.promise.then((blob) => abortStagedUpload(blob), () => {});
+}
+
+/** The picked file keeps its name (its extension tells the type when the browser doesn't). */
+function uploadFilename(blob: Blob, fallback: string): string {
+  return blob instanceof File && blob.name ? blob.name : fallback;
 }
 
 interface GuestUploadModalProps {
@@ -122,11 +168,16 @@ export function GuestUploadModal({
   // Guest discards the photo or moves on to another filter
   const stagedOriginalRef = useRef<Blob | null>(null);
   const stagedFilteredRef = useRef<Blob | null>(null);
+  const videoPrepRef = useRef<VideoPrep | null>(null);
+  const [videoPrepProgress, setVideoPrepProgress] = useState<number | null>(null);
   const abortSpeculativeUploads = () => {
     abortStagedUpload(stagedOriginalRef.current);
     abortStagedUpload(stagedFilteredRef.current);
     stagedOriginalRef.current = null;
     stagedFilteredRef.current = null;
+    if (videoPrepRef.current) cancelVideoPrep(videoPrepRef.current);
+    videoPrepRef.current = null;
+    setVideoPrepProgress(null);
   };
 
   const activeFilter: PhotoFilterId = canFilter ? selectedFilter : "original";
@@ -196,10 +247,20 @@ export function GuestUploadModal({
   }, []);
 
   const [isCompressing, setIsCompressing] = useState(false);
-  const [isUploading, setIsUploading] = useState(false);
-  const [uploadProgress, setUploadProgress] = useState(0);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+
+  // Publishing happens in the background, as in a social app: the flow closes right away
+  // and small progress pills over the gallery follow each upload
+  const [jobs, setJobs] = useState<UploadJob[]>([]);
+  const jobRunnersRef = useRef(new Map<number, () => Promise<void>>());
+  const jobIdRef = useRef(0);
+  const updateJob = (id: number, patch: Partial<UploadJob>) =>
+    setJobs((current) => current.map((job) => (job.id === id ? { ...job, ...patch } : job)));
+  const removeJob = (id: number) => {
+    jobRunnersRef.current.delete(id);
+    setJobs((current) => current.filter((job) => job.id !== id));
+  };
+  const isUploading = jobs.some((job) => job.status === "preparing" || job.status === "uploading");
 
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const videoInputRef = useRef<HTMLInputElement>(null);
@@ -228,7 +289,6 @@ export function GuestUploadModal({
     setCanFilter(false);
     setVideoBlob(null);
     setErrorMessage(null);
-    setSuccessMessage(null);
     setStep("edit");
     setFile(selectedFile);
 
@@ -240,24 +300,29 @@ export function GuestUploadModal({
     const isVid = selectedFile.type.startsWith("video/");
     if (isVid) {
       setIsVideo(true);
-      if (selectedFile.size > 15 * 1024 * 1024) {
-        setErrorMessage("O vídeo selecionado ultrapassa o limite de 15MB. Por favor, escolha ou grave um clipe menor.");
-        return;
-      }
-
       try {
         const dur = await getVideoDuration(selectedFile);
-        if (dur > 15.5) {
+        if (dur > MAX_VIDEO_SECONDS + 0.5) {
           setErrorMessage(
-            `Vídeos são limitados a 15 segundos para caber no evento. O clipe selecionado tem ${Math.round(
-              dur
-            )}s. Escolha um clipe de até 15s.`
+            `Vídeos podem ter até ${MAX_VIDEO_SECONDS} segundos, e este tem ${Math.round(dur)}s. ` +
+              `Grave um clipe mais curto ou corte este no editor do celular e tente de novo.`
           );
           return;
         }
 
         setVideoDuration(dur);
         setVideoBlob(selectedFile);
+        // Shrink it and start sending right away, while the Guest writes the caption
+        const prep = startVideoPrep(slug, selectedFile, ensureGuestSessionId());
+        videoPrepRef.current = prep;
+        setVideoPrepProgress(0);
+        prep.listeners.add((fraction) => {
+          if (token === pickTokenRef.current) setVideoPrepProgress(fraction);
+        });
+        prep.promise.then(
+          () => token === pickTokenRef.current && setVideoPrepProgress(null),
+          () => {}
+        );
         return;
       } catch {
         setErrorMessage("Não foi possível carregar os metadados do vídeo. Verifique se o formato é válido.");
@@ -324,21 +389,17 @@ export function GuestUploadModal({
     setInitialPreviewUrl(null);
     setVideoBlob(null);
     setErrorMessage(null);
-    setSuccessMessage(null);
-    setUploadProgress(0);
     setSelectedQuestId(null);
     setStep("edit");
     // File inputs need no reset: handleFileChange clears their value on every pick
   };
 
   const [confirmDiscard, setConfirmDiscard] = useState(false);
-  const [pendingApproval, setPendingApproval] = useState(false);
 
   const closeModal = () => {
     resetForm();
     setMessage("");
     setConfirmDiscard(false);
-    setPendingApproval(false);
     setIsOpen(false);
   };
 
@@ -349,12 +410,11 @@ export function GuestUploadModal({
     setConfirmDiscard(false);
   };
 
-  // Back arrow, Escape and the system back gesture walk the flow backwards; nothing
-  // ever destroys an upload in progress, and leaving the editor asks first
+  // Back arrow, Escape and the system back gesture walk the flow backwards; leaving the
+  // editor asks first
   const handleBack = () => {
-    if (isUploading) return;
     if (confirmDiscard) return setConfirmDiscard(false);
-    if (successMessage || !file) return closeModal();
+    if (!file) return closeModal();
     if (step === "share") return setStep("edit");
     setConfirmDiscard(true);
   };
@@ -413,8 +473,6 @@ export function GuestUploadModal({
   // Once the Guest settles on a filter for a second, start sending that version too
   const filteredBlob = !isVideo && activeFilter !== "original" ? renders[activeFilter]?.blob ?? null : null;
   useEffect(() => {
-    // While sending, uploadMedia owns the uploads; once sent there is nothing left to stage
-    if (isUploading || successMessage) return;
     if (stagedFilteredRef.current && stagedFilteredRef.current !== filteredBlob) {
       abortStagedUpload(stagedFilteredRef.current);
       stagedFilteredRef.current = null;
@@ -425,67 +483,86 @@ export function GuestUploadModal({
       stageUpload(slug, filteredBlob, "photo.webp", ensureGuestSessionId());
     }, 1000);
     return () => clearTimeout(timer);
-  }, [filteredBlob, isUploading, successMessage, slug]);
+  }, [filteredBlob, slug]);
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeBlob) {
+    const prep = isVideo ? videoPrepRef.current : null;
+    const ready: Promise<Blob> | null = prep ? prep.promise : activeBlob ? Promise.resolve(activeBlob) : null;
+    if (!ready) {
       setErrorMessage("Por favor, selecione uma foto ou clipe de vídeo.");
       return;
     }
 
-    try {
-      setIsUploading(true);
-      setUploadProgress(5);
-      setErrorMessage(null);
+    const guestSessionId = ensureGuestSessionId();
+    if (guestName.trim()) saveGuestName(guestName.trim());
 
-      const sId = ensureGuestSessionId();
-      if (guestName.trim()) {
-        saveGuestName(guestName.trim());
+    const id = ++jobIdRef.current;
+    const kind = isVideo ? "video" : "photo";
+    // The unfiltered photo goes along so the Host can download it without the filter
+    const original = !isVideo && activeFilter !== "original" ? renders.original?.blob ?? null : null;
+    const fields = {
+      tableId,
+      questId: selectedQuestId,
+      moment: selectedMoment,
+      guestName: guestName.trim(),
+      message: message.trim(),
+      filter: isVideo ? null : activeFilter,
+    };
+
+    const run = async () => {
+      let stopListening = () => {};
+      try {
+        if (prep && prep.progress < 1) {
+          updateJob(id, { status: "preparing", progress: prep.progress, error: undefined });
+          const listener = (fraction: number) => updateJob(id, { progress: fraction });
+          prep.listeners.add(listener);
+          stopListening = () => prep.listeners.delete(listener);
+        }
+        const blob = await ready;
+        stopListening();
+        updateJob(id, { status: "uploading", progress: 0, error: undefined });
+
+        const data = await uploadMedia({
+          slug,
+          blob,
+          original,
+          filename: uploadFilename(blob, isVideo ? "clip.mp4" : "photo.webp"),
+          guestSessionId,
+          fields,
+          onProgress: (fraction) => updateJob(id, { progress: fraction }),
+        });
+        if (data.photo?.id) rememberMyPhoto(data.photo.id);
+        updateJob(id, { status: "done", progress: 1, pendingApproval: data.photo?.status === "pending" });
+        onUploadComplete?.();
+        setTimeout(() => removeJob(id), 5000);
+      } catch (err: unknown) {
+        stopListening();
+        updateJob(id, {
+          status: "error",
+          error: err instanceof Error && err.message ? err.message : "Falha ao enviar. Tente novamente.",
+        });
       }
+    };
 
-      const data = await uploadMedia({
-        slug,
-        blob: activeBlob,
-        // The unfiltered photo goes along so the Host can download it without the filter
-        original: !isVideo && activeFilter !== "original" ? renders.original?.blob : null,
-        filename: file?.name || (isVideo ? "clip.mp4" : "photo.webp"),
-        guestSessionId: sId,
-        fields: {
-          tableId,
-          questId: selectedQuestId,
-          moment: selectedMoment,
-          guestName: guestName.trim(),
-          message: message.trim(),
-          filter: isVideo ? null : activeFilter,
-        },
-        onProgress: (fraction) => setUploadProgress(Math.max(5, Math.round(fraction * 95))),
-      });
+    jobRunnersRef.current.set(id, run);
+    setJobs((current) => [
+      ...current,
+      { id, kind, thumbUrl: isVideo ? null : filterThumbs[activeFilter] ?? null, status: "uploading", progress: 0 },
+    ]);
 
-      // Published: the original may still be finishing in the background, keep it going
-      stagedOriginalRef.current = null;
-      stagedFilteredRef.current = null;
-
-      // Record uploaded photo ID for instant local ownership tracking
-      if (data.photo?.id) {
-        rememberMyPhoto(data.photo.id);
-      }
-
-      setUploadProgress(100);
-      setPendingApproval(data.photo?.status === "pending");
-      setSuccessMessage(data.message || "Foto enviada com sucesso!");
-
-      if (onUploadComplete) {
-        onUploadComplete();
-      }
-    } catch (err: unknown) {
-      setErrorMessage(err instanceof Error && err.message ? err.message : "Falha ao enviar a foto. Tente novamente.");
-    } finally {
-      setIsUploading(false);
-    }
+    // The uploads now belong to the job: closing the flow must not cancel them
+    stagedOriginalRef.current = null;
+    stagedFilteredRef.current = null;
+    videoPrepRef.current = null;
+    closeModal();
+    window.dispatchEvent(new CustomEvent("photo_party_switch_tab", { detail: { tab: "gallery" } }));
+    void run();
   };
 
-  const view = successMessage ? "success" : !file ? "pick" : step;
+  const retryJob = (id: number) => void jobRunnersRef.current.get(id)?.();
+
+  const view = !file ? "pick" : step;
 
   if (isUploadClosed) {
     // Buttons elsewhere (moments, quests) still fire the open event; answer them instead of doing nothing
@@ -547,6 +624,8 @@ export function GuestUploadModal({
         aria-label="Escolher foto ou vídeo da galeria"
       />
 
+      <UploadProgressPills jobs={jobs} onRetry={retryJob} onDismiss={removeJob} />
+
       {/* Centered Floating Upload Pill Button */}
       {!isUploadClosed && (
         <div className="fixed bottom-6 inset-x-0 z-40 flex items-center justify-center pointer-events-none px-4">
@@ -576,7 +655,7 @@ export function GuestUploadModal({
           variant="fullscreen"
           backdropClassName="bg-black sm:bg-black/80"
           className={`flex flex-col overflow-hidden ${
-            view === "share" || view === "success" ? "bg-white text-gray-900" : "bg-black text-white"
+            view === "share" ? "bg-white text-gray-900" : "bg-black text-white"
           }`}
         >
           {view === "pick" && (
@@ -596,6 +675,9 @@ export function GuestUploadModal({
                 <p className="mt-5 text-xl font-semibold">Compartilhe um momento</p>
                 <p className="mt-1.5 text-sm text-white/60">
                   {tableName ? `Da ${tableName} direto para o telão da festa` : "Direto para o telão da festa"}
+                </p>
+                <p className="mt-4 text-xs text-white/70 bg-white/10 rounded-full px-3.5 py-1.5">
+                  Fotos ou vídeos de até {MAX_VIDEO_SECONDS} segundos
                 </p>
               </div>
 
@@ -628,7 +710,7 @@ export function GuestUploadModal({
                   <span className="w-11 h-11 rounded-full border-2 border-white flex items-center justify-center">
                     <span className="w-4 h-4 rounded-full bg-red-500" />
                   </span>
-                  <span className="text-[11px] text-white/80">Vídeo · 15s</span>
+                  <span className="text-[11px] text-white/80">Vídeo · até 30s</span>
                 </button>
               </div>
             </>
@@ -766,6 +848,7 @@ export function GuestUploadModal({
               {isVideo && !errorMessage && (
                 <p className="shrink-0 text-center text-xs text-white/60 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
                   Clipe de {Math.round(videoDuration)}s
+                  {videoPrepProgress !== null && ` · otimizando para envio rápido… ${Math.round(videoPrepProgress * 100)}%`}
                 </p>
               )}
             </>
@@ -777,9 +860,8 @@ export function GuestUploadModal({
                 <button
                   type="button"
                   onClick={handleBack}
-                  disabled={isUploading}
                   aria-label="Voltar"
-                  className="p-2 cursor-pointer disabled:text-gray-300"
+                  className="p-2 cursor-pointer"
                 >
                   <ChevronLeft className="w-8 h-8" />
                 </button>
@@ -787,17 +869,6 @@ export function GuestUploadModal({
                   Nova publicação
                 </h3>
                 <span className="w-12" />
-                {isUploading && (
-                  <div
-                    className="absolute left-0 bottom-0 h-0.5 bg-[#0095f6] transition-all duration-300"
-                    style={{ width: `${uploadProgress}%` }}
-                    role="progressbar"
-                    aria-valuemin={0}
-                    aria-valuemax={100}
-                    aria-valuenow={uploadProgress}
-                    aria-label="Progresso do envio"
-                  />
-                )}
               </div>
 
               <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
@@ -911,71 +982,16 @@ export function GuestUploadModal({
                 )}
                 <button
                   type="submit"
-                  disabled={!activeBlob || isCompressing || isApplyingFilter || isUploading}
+                  disabled={!activeBlob || isCompressing || isApplyingFilter}
                   className="w-full py-3 rounded-lg bg-[#0095f6] hover:bg-[#1877f2] disabled:opacity-60 text-white text-[15px] font-semibold transition-colors cursor-pointer disabled:cursor-default"
                 >
-                  {isUploading
-                    ? `Compartilhando… ${uploadProgress}%`
-                    : isCompressing || isApplyingFilter
-                    ? "Preparando…"
-                    : "Compartilhar"}
+                  {isCompressing || isApplyingFilter ? "Preparando…" : "Compartilhar"}
                 </button>
                 <p className="text-center text-xs text-gray-400">
-                  {isUploading ? "Não feche esta tela até terminar" : "Vai para a galeria e para o telão da festa"}
+                  Vai para a galeria e para o telão da festa
                 </p>
               </div>
             </form>
-          )}
-
-          {view === "success" && (
-            <>
-              <div className="flex items-center justify-end h-14 px-1.5 shrink-0">
-                <button type="button" onClick={closeModal} aria-label="Fechar" className="p-2.5 cursor-pointer">
-                  <X className="w-7 h-7" />
-                </button>
-              </div>
-              <div className="flex-1 flex flex-col items-center justify-center text-center px-8 pb-10">
-                <span className="w-24 h-24 rounded-full p-[3px] bg-[conic-gradient(from_210deg,#feda75,#fa7e1e,#d62976,#962fbf,#4f5bd5,#feda75)] animate-fade-in">
-                  <span className="w-full h-full rounded-full bg-white flex items-center justify-center">
-                    <Check className="w-12 h-12 text-gray-900" strokeWidth={2.2} />
-                  </span>
-                </span>
-                <h3 id="upload-dialog-title" className="mt-6 text-2xl font-semibold">
-                  {pendingApproval ? "Recebemos sua foto!" : "Compartilhado!"}
-                </h3>
-                <p className="mt-2 text-sm text-gray-500 max-w-xs leading-relaxed">
-                  {pendingApproval
-                    ? "Ela aparece na galeria e no telão assim que os noivos aprovarem. Obrigado por celebrar com a gente!"
-                    : "Sua foto já está na galeria e no telão. Obrigado por celebrar com os noivos! 🥂"}
-                </p>
-
-                <div className="mt-8 w-full max-w-xs space-y-2.5">
-                  {!pendingApproval && (
-                    <button
-                      type="button"
-                      data-autofocus
-                      onClick={() => {
-                        closeModal();
-                        window.dispatchEvent(new CustomEvent("photo_party_switch_tab", { detail: { tab: "gallery" } }));
-                      }}
-                      className="w-full py-3 rounded-lg bg-[#0095f6] hover:bg-[#1877f2] text-white text-[15px] font-semibold cursor-pointer"
-                    >
-                      Ver na galeria
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      discardDraft();
-                      cameraInputRef.current?.click();
-                    }}
-                    className="w-full py-3 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-900 text-[15px] font-semibold cursor-pointer"
-                  >
-                    Tirar outra foto
-                  </button>
-                </div>
-              </div>
-            </>
           )}
 
           {/* "Discard post?" action sheet */}
