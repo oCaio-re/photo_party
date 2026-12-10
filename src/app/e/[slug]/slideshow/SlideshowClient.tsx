@@ -75,7 +75,17 @@ export function SlideshowClient({
   const [photos, setPhotos] = useState<SlideshowPhoto[]>(initialPhotos);
   const [chatMessages, setChatMessages] = useState<SlideshowChatMessage[]>([]);
   const [activeChatIndex, setActiveChatIndex] = useState(0);
-  const [currentIndex, setCurrentIndex] = useState(0);
+  // The slide is tracked by Photo id, not position: polls insert new Photos at the front of
+  // the newest-first list, which would otherwise shift the slide on screen
+  const [currentId, setCurrentId] = useState<string | null>(initialPhotos[0]?.id ?? null);
+  const foundIndex = currentId ? photos.findIndex((p) => p.id === currentId) : -1;
+  const currentIndex = foundIndex >= 0 ? foundIndex : 0;
+  const currentIndexRef = useRef(currentIndex);
+  useEffect(() => {
+    currentIndexRef.current = currentIndex;
+  }, [currentIndex]);
+  // Photos that arrived since the slideshow started, oldest first: shown before the loop resumes
+  const pendingNewIdsRef = useRef<string[]>([]);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isPaused, setIsPaused] = useState(false);
   const [progress, setProgress] = useState(0);
@@ -123,6 +133,15 @@ export function SlideshowClient({
         if (res.ok && isSubscribed) {
           const data = await res.json();
           if (Array.isArray(data.photos) && data.photos.length > 0) {
+            const known = new Set(photosRef.current.map((p) => p.id));
+            const freshIds = (data.photos as SlideshowPhoto[])
+              .filter((p) => !known.has(p.id))
+              .map((p) => p.id)
+              .reverse();
+            if (known.size > 0 && freshIds.length > 0) {
+              const queued = new Set(pendingNewIdsRef.current);
+              pendingNewIdsRef.current.push(...freshIds.filter((id) => !queued.has(id)));
+            }
             setPhotos((prev) => {
               // Avoid re-rendering if photos signature has not changed
               const prevSig = prev.map((p) => `${p.id}-${p.likeCount}-${p.recentComments?.length || 0}`).join("|");
@@ -173,19 +192,41 @@ export function SlideshowClient({
 
   // Slide navigation
   const nextSlide = useCallback(() => {
-    setCurrentIndex((prev) => {
-      const len = photosRef.current.length;
-      return len > 0 ? (prev + 1) % len : 0;
-    });
+    const list = photosRef.current;
+    if (list.length === 0) return;
+    // Fresh uploads jump the queue so guests see their Photo on the screen within seconds
+    while (pendingNewIdsRef.current.length > 0) {
+      const id = pendingNewIdsRef.current.shift()!;
+      if (list.some((p) => p.id === id)) {
+        setCurrentId(id);
+        setProgress(0);
+        return;
+      }
+    }
+    setCurrentId(list[(currentIndexRef.current + 1) % list.length].id);
     setProgress(0);
   }, []);
 
   const prevSlide = useCallback(() => {
-    setCurrentIndex((prev) => {
-      const len = photosRef.current.length;
-      return len > 0 ? (prev - 1 + len) % len : 0;
-    });
+    const list = photosRef.current;
+    if (list.length === 0) return;
+    setCurrentId(list[(currentIndexRef.current - 1 + list.length) % list.length].id);
     setProgress(0);
+  }, []);
+
+  // Keep the venue screen awake (photo-only stretches have no playing video to do it)
+  useEffect(() => {
+    let lock: WakeLockSentinel | null = null;
+    const acquire = () => {
+      if (document.visibilityState !== "visible" || !("wakeLock" in navigator)) return;
+      navigator.wakeLock.request("screen").then((l) => (lock = l)).catch(() => {});
+    };
+    acquire();
+    document.addEventListener("visibilitychange", acquire);
+    return () => {
+      document.removeEventListener("visibilitychange", acquire);
+      lock?.release().catch(() => {});
+    };
   }, []);
 
   // Keyboard navigation for operators (Space = pause/play, Arrows = nav)
@@ -208,7 +249,12 @@ export function SlideshowClient({
   useEffect(() => {
     if (photos.length <= 1 || isPaused) return;
 
-    const current = photosRef.current[currentIndex];
+    const list = photosRef.current;
+    const index = Math.max(0, list.findIndex((p) => p.id === currentId));
+    const current = list[index];
+    // Warm the cache for the next image so it does not load on screen
+    const upcoming = list[(index + 1) % list.length];
+    if (upcoming && upcoming.mediaType !== "video") new Image().src = upcoming.url;
     // Dynamic slide duration: 8s for videos, 7.5s for photos with comments, 6s for standard photos
     const hasComments = Boolean(current?.recentComments && current.recentComments.length > 0);
     const duration = current?.mediaType === "video" ? 8000 : hasComments ? 7500 : 6000;
@@ -228,7 +274,7 @@ export function SlideshowClient({
     }, interval);
 
     return () => clearInterval(progressTimer);
-  }, [currentIndex, isPaused, nextSlide, photos.length]);
+  }, [currentId, isPaused, nextSlide, photos.length]);
 
   const toggleFullscreen = () => {
     if (!document.fullscreenElement) {
@@ -435,6 +481,7 @@ export function SlideshowClient({
                   onLoadedMetadata={(e) =>
                     rememberRatio(currentPhoto.id, e.currentTarget.videoWidth, e.currentTarget.videoHeight)
                   }
+                  onError={nextSlide}
                   className="block max-h-[calc(100dvh-1.5rem)] max-w-[calc(100vw-1.5rem)] w-auto h-auto object-contain rounded-xl shadow-[0_20px_80px_rgba(0,0,0,0.6)] transition-opacity duration-500 animate-fade-in"
                 />
               ) : (
@@ -447,6 +494,7 @@ export function SlideshowClient({
                   onLoad={(e) =>
                     rememberRatio(currentPhoto.id, e.currentTarget.naturalWidth, e.currentTarget.naturalHeight)
                   }
+                  onError={nextSlide}
                   className="block max-h-[calc(100dvh-1.5rem)] max-w-[calc(100vw-1.5rem)] w-auto h-auto object-contain rounded-xl shadow-[0_20px_80px_rgba(0,0,0,0.6)] transition-opacity duration-500 animate-fade-in"
                 />
               )}

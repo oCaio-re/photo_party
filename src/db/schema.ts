@@ -69,6 +69,8 @@ export const photos = pgTable("photos", {
     .notNull()
     .default("approved"),
   moment: text("moment"),
+  // Picked by the Hosts for the post-party Rewind (Stories and highlights)
+  isFavorite: boolean("is_favorite").notNull().default(false),
   createdAt: timestamp("created_at", { mode: "date" }).notNull(),
 }, (table) => [
   // Gallery/slideshow listing: WHERE event_id = ? AND status = ? ORDER BY created_at DESC
@@ -126,6 +128,18 @@ export const chatMessages = pgTable("chat_messages", {
   createdAt: timestamp("created_at", { mode: "date" }).notNull(),
 }, (table) => [index("chat_messages_event_created_idx").on(table.eventId, table.createdAt)]);
 
+/** Guests who left an email to receive the Event's photos after the party (one row per email). */
+export const albumRequests = pgTable("album_requests", {
+  id: text("id").primaryKey(),
+  eventId: text("event_id")
+    .notNull()
+    .references(() => events.id, { onDelete: "cascade" }),
+  email: text("email").notNull(),
+  guestName: text("guest_name"),
+  guestSessionId: text("guest_session_id"),
+  createdAt: timestamp("created_at", { mode: "date" }).notNull(),
+}, (table) => [unique("album_requests_event_email_key").on(table.eventId, table.email)]);
+
 export type Event = typeof events.$inferSelect;
 export type NewEvent = typeof events.$inferInsert;
 export type Table = typeof tables.$inferSelect;
@@ -141,3 +155,4 @@ export type NewPhotoQuest = typeof photoQuests.$inferInsert;
 export type ChatMessage = typeof chatMessages.$inferSelect;
 export type NewChatMessage = typeof chatMessages.$inferInsert;
 
+export type AlbumRequest = typeof albumRequests.$inferSelect;

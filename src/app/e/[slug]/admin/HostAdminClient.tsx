@@ -30,6 +30,7 @@ import { PhotosModerationTab } from "./tabs/PhotosModerationTab";
 import { TablesTab } from "./tabs/TablesTab";
 import { MomentsTab } from "./tabs/MomentsTab";
 import { BundleTab } from "./tabs/BundleTab";
+import { AlbumRequestsList } from "./tabs/AlbumRequestsList";
 import { SettingsTab } from "./tabs/SettingsTab";
 
 type AdminTab = "photos" | "tables" | "quests" | "chat" | "moments" | "bundle" | "settings";
@@ -40,7 +41,7 @@ const ADMIN_TABS: Array<{ id: AdminTab; label: string; icon: React.ComponentType
   { id: "quests", label: "Desafios", icon: Sparkles },
   { id: "chat", label: "Recados", icon: MessageSquare },
   { id: "moments", label: "Cronograma de Momentos", icon: Clock },
-  { id: "bundle", label: "Photo Bundle (ZIP)", icon: Download },
+  { id: "bundle", label: "Download & E-mails", icon: Download },
   { id: "settings", label: "Configurações", icon: Settings },
 ];
 
@@ -272,7 +273,12 @@ export function HostAdminClient({
         <MomentsTab slug={event.slug} hostKey={event.hostKey} initialMoments={initialMoments} />
       )}
 
-      {activeTab === "bundle" && <BundleTab slug={event.slug} hostKey={event.hostKey} />}
+      {activeTab === "bundle" && (
+        <>
+          <BundleTab slug={event.slug} hostKey={event.hostKey} />
+          <AlbumRequestsList slug={event.slug} hostKey={event.hostKey} />
+        </>
+      )}
 
       {activeTab === "settings" && (
         <SettingsTab

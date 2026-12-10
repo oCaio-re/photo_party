@@ -76,7 +76,7 @@ export function UploadProgressPills({
                   {job.status === "error" && <AlertCircle className="inline w-4 h-4 mr-1 -mt-0.5" aria-hidden="true" />}
                   {label(job)}
                 </p>
-                {running && <p className="text-[11px] text-gray-500">Pode continuar navegando, só não feche esta página</p>}
+                {running && <p className="text-[11px] text-gray-500">Pode continuar navegando, só não feche a página nem bloqueie a tela</p>}
               </div>
 
               {job.status === "error" && (

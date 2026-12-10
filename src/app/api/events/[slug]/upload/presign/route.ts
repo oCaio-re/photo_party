@@ -33,11 +33,12 @@ export async function POST(
       return NextResponse.json({ error: blockReason }, { status: 403 });
     }
 
-    // Generous for real Guests (each photo may take 2-3 slots), tight enough to stop floods.
+    // Generous for real Guests: browsing filters stages one upload per filter settled on, so a
+    // single photo can take 10+ slots. Still tight enough to stop floods.
     // Guests on the venue Wi-Fi share one address, hence the high per-address limit.
     const sessionId = request.headers.get("x-guest-session-id")?.trim() || "none";
     if (
-      !rateLimit(`presign:${sessionId}`, 60, 5 * 60_000) ||
+      !rateLimit(`presign:${sessionId}`, 200, 5 * 60_000) ||
       !rateLimit(`presign-ip:${clientIp(request)}`, 1500, 5 * 60_000)
     ) {
       return NextResponse.json({ error: TOO_MANY_REQUESTS }, { status: 429 });

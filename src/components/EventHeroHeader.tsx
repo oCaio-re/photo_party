@@ -1,21 +1,20 @@
 "use client";
 
 import React, { useState, useEffect, useRef, useCallback } from "react";
-import Link from "next/link";
 import {
   Sparkles,
   MessageSquare,
-  BookOpen,
+  Download,
   Gift,
   ChevronLeft,
   ChevronRight,
-  Tv,
   HelpCircle,
   Images,
   ExternalLink,
 } from "lucide-react";
 import { PhotoItem } from "./LiveGalleryView";
 import { GuestWelcomeCard } from "./GuestWelcomeCard";
+import { AlbumRequestDialog } from "./AlbumRequestDialog";
 import { openHowItWorksGuide } from "./HowItWorksModal";
 import {
   WeddingMomentConfig,
@@ -40,7 +39,8 @@ interface EventHeroHeaderProps {
 
 // Target date: 11 de Dezembro de 2026, 15:00h Horário de Brasília (UTC-3)
 const WEDDING_START_DATE = new Date("2026-12-11T15:00:00-03:00").getTime();
-const WEDDING_END_DATE = new Date("2026-12-12T00:00:00-03:00").getTime();
+// The party runs past midnight (Encerramento ends at 02:00), keep "celebrando ao vivo" until then
+const WEDDING_END_DATE = new Date("2026-12-12T03:00:00-03:00").getTime();
 
 interface CountdownUnit {
   value: string;
@@ -59,6 +59,8 @@ export function EventHeroHeader({
   onSelectCategory,
   momentsConfig = DEFAULT_WEDDING_MOMENTS,
 }: EventHeroHeaderProps) {
+  const [isAlbumDialogOpen, setIsAlbumDialogOpen] = useState(false);
+
   // Real-time intelligent countdown state without years
   const [countdown, setCountdown] = useState<{
     title: string;
@@ -273,21 +275,8 @@ export function EventHeroHeader({
         {/* Soft top gradient for contrast and smooth bottom fade into pure white */}
         <div className="absolute inset-0 bg-gradient-to-b from-black/50 via-black/10 to-white pointer-events-none" />
 
-        {/* Floating top button for the venue screen (this hub already is the guest's home) */}
-        <div className="absolute top-5 right-3 sm:right-4 z-20 flex items-center gap-2">
-          <Link
-            href={`/e/${slug}/slideshow`}
-            target="_blank"
-            className="p-2 sm:p-2.5 rounded-full bg-black/35 backdrop-blur-md text-white/90 hover:text-white hover:bg-black/55 border border-white/20 flex items-center justify-center transition-all shadow-sm"
-            title="Modo Telão"
-            aria-label="Abrir o modo telão (nova aba)"
-          >
-            <Tv className="w-4 h-4 sm:w-5 sm:h-5" />
-          </Link>
-        </div>
-
         {/* Intelligent Dynamic Countdown Card without Years (matching exemplo_nova_UI.jpeg) */}
-        <div className="absolute top-5 inset-x-0 flex justify-center z-20 px-14 sm:px-3 pointer-events-none">
+        <div className="absolute top-5 inset-x-0 flex justify-center z-20 px-3 pointer-events-none">
           <div className="backdrop-blur-md bg-black/40 border border-white/25 rounded-2xl px-4 py-3 sm:px-6 sm:py-3.5 text-center shadow-lg max-w-[320px] sm:max-w-[380px] md:max-w-[430px] w-full pointer-events-auto">
             <p className="text-xs text-white/90 font-normal mb-1.5 lowercase tracking-wide">
               {countdown.title}
@@ -425,18 +414,19 @@ export function EventHeroHeader({
             </span>
           </button>
 
-          {/* 4. Livro Digital */}
-          <Link
-            href={`/e/${slug}/guestbook`}
+          {/* 4. Baixar fotos: Guests leave an email to receive every photo after the party */}
+          <button
+            type="button"
+            onClick={() => setIsAlbumDialogOpen(true)}
             className="flex flex-col items-center justify-center p-2 rounded-2xl hover:bg-gray-50 transition-all cursor-pointer group"
           >
             <div className="p-2 rounded-2xl text-gray-600 group-hover:text-gray-900 transition-colors">
-              <BookOpen className="w-6 h-6" />
+              <Download className="w-6 h-6" />
             </div>
-            <span className="text-[11px] sm:text-xs mt-0.5 font-medium text-gray-600">
-              Livro
+            <span className="text-[11px] sm:text-xs mt-0.5 font-medium text-gray-600 whitespace-nowrap">
+              Baixar fotos
             </span>
-          </Link>
+          </button>
 
           {/* 5. Presentes (redireciona para o site do casamento abrindo o modal de presentes) */}
           <a
@@ -641,6 +631,8 @@ export function EventHeroHeader({
           ))}
         </div>
       </div>
+
+      {isAlbumDialogOpen && <AlbumRequestDialog slug={slug} onClose={() => setIsAlbumDialogOpen(false)} />}
     </div>
   );
 }
