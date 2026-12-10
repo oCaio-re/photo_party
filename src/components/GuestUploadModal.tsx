@@ -4,6 +4,7 @@ import React, { useState, useRef, useEffect } from "react";
 import {
   AlertCircle,
   Camera,
+  ChevronDown,
   ChevronLeft,
   ImageIcon,
   MapPin,
@@ -660,7 +661,13 @@ export function GuestUploadModal({
         >
           {view === "pick" && (
             <>
-              <div className="flex items-center justify-between h-14 px-1.5 shrink-0">
+              {/* A soft photo backdrop, not black: a black screen reads as a camera that failed to open */}
+              <div className="absolute inset-0 overflow-hidden pointer-events-none" aria-hidden="true">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src="/bg_photo_couple.jpg" alt="" className="w-full h-full object-cover object-[center_35%] scale-110 blur-xl opacity-70" />
+                <div className="absolute inset-0 bg-gradient-to-b from-[#3f4633]/70 via-[#5a3a40]/55 to-black/85" />
+              </div>
+              <div className="relative flex items-center justify-between h-14 px-1.5 shrink-0">
                 <button type="button" onClick={closeModal} aria-label="Fechar" className="p-2.5 cursor-pointer">
                   <X className="w-7 h-7" />
                 </button>
@@ -670,19 +677,29 @@ export function GuestUploadModal({
                 <span className="w-12" />
               </div>
 
-              <div className="flex-1 flex flex-col items-center justify-center text-center px-8">
-                <Camera className="w-20 h-20 text-white/85" strokeWidth={1} aria-hidden="true" />
+              <div className="relative flex-1 flex flex-col items-center justify-center text-center px-8">
+                <span className="w-20 h-20 rounded-full bg-white/15 backdrop-blur-md border border-white/25 flex items-center justify-center">
+                  <Camera className="w-10 h-10 text-white" strokeWidth={1.5} aria-hidden="true" />
+                </span>
                 <p className="mt-5 text-xl font-semibold">Compartilhe um momento</p>
-                <p className="mt-1.5 text-sm text-white/60">
+                <p className="mt-1.5 text-sm text-white/80">
                   {tableName ? `Da ${tableName} direto para o telão da festa` : "Direto para o telão da festa"}
                 </p>
-                <p className="mt-4 text-xs text-white/70 bg-white/10 rounded-full px-3.5 py-1.5">
+                <p className="mt-4 text-xs text-white/85 bg-white/15 rounded-full px-3.5 py-1.5">
                   Fotos ou vídeos de até {MAX_VIDEO_SECONDS} segundos
                 </p>
               </div>
 
+              {/* Points at the shutter: the camera only opens after this tap */}
+              <div className="relative shrink-0 flex flex-col items-center px-8" aria-hidden="true">
+                <p className="text-sm font-semibold text-[#3f4633] bg-white rounded-full px-4 py-2 shadow-lg">
+                  Toque no botão branco para abrir a câmera
+                </p>
+                <ChevronDown className="w-6 h-6 text-white mt-1 animate-bounce" />
+              </div>
+
               {/* Camera bar: gallery · shutter · video */}
-              <div className="shrink-0 grid grid-cols-3 items-center px-8 pt-4 pb-[max(2.5rem,env(safe-area-inset-bottom))]">
+              <div className="relative shrink-0 grid grid-cols-3 items-center px-8 pt-2 pb-[max(2.5rem,env(safe-area-inset-bottom))]">
                 <button
                   type="button"
                   onClick={() => galleryInputRef.current?.click()}
@@ -697,9 +714,10 @@ export function GuestUploadModal({
                   type="button"
                   data-autofocus
                   onClick={() => cameraInputRef.current?.click()}
-                  aria-label="Tirar foto"
-                  className="justify-self-center w-20 h-20 rounded-full border-[5px] border-white p-1 cursor-pointer active:scale-95 transition-transform"
+                  aria-label="Abrir a câmera para tirar foto"
+                  className="relative justify-self-center w-20 h-20 rounded-full border-[5px] border-white p-1 cursor-pointer active:scale-95 transition-transform"
                 >
+                  <span className="absolute -inset-2 rounded-full border-2 border-white/60 animate-ping" aria-hidden="true" />
                   <span className="block w-full h-full rounded-full bg-white" />
                 </button>
                 <button
