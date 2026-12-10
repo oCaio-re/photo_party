@@ -39,6 +39,8 @@ export interface PhotoItem {
   commentCount?: number;
   hasLiked?: boolean;
   canDelete?: boolean;
+  /** Picked by the Hosts for the Rewind (admin only). */
+  isFavorite?: boolean;
   /** Placeholder shown while the Event has no photos yet; never sent to the API. */
   isSample?: boolean;
 }

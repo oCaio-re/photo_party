@@ -173,6 +173,16 @@ export function HostAdminClient({
             <span>Livro</span>
           </Link>
 
+          <Link
+            href={`/e/${event.slug}/rewind?preview=1`}
+            target="_blank"
+            className="shrink-0 flex items-center justify-center gap-1.5 text-xs text-gray-700 hover:text-marsala-ink bg-gray-50 hover:bg-rose-50/50 px-3 py-2 rounded-xl border border-gray-200 transition-colors whitespace-nowrap"
+            title="Prévia do Rewind (inclui as fotos ocultas só para vocês)"
+          >
+            <Sparkles className="w-3.5 h-3.5 text-marsala-ink" />
+            <span>Rewind</span>
+          </Link>
+
           <button
             onClick={copyAdminLink}
             className="shrink-0 flex items-center justify-center gap-1.5 text-xs text-gray-700 hover:text-marsala-ink bg-gray-50 hover:bg-rose-50/50 px-3 py-2 rounded-xl border border-gray-200 transition-colors cursor-pointer whitespace-nowrap"
@@ -252,6 +262,9 @@ export function HostAdminClient({
             setPhotos((prev) => prev.map((p) => (p.id === photoId ? { ...p, status } : p)))
           }
           onPhotoDeleted={(photoId) => setPhotos((prev) => prev.filter((p) => p.id !== photoId))}
+          onPhotoFavoriteChange={(photoId, isFavorite) =>
+            setPhotos((prev) => prev.map((p) => (p.id === photoId ? { ...p, isFavorite } : p)))
+          }
         />
       )}
 

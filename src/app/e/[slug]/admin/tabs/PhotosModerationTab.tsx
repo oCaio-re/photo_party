@@ -1,10 +1,10 @@
 "use client";
 
 import React, { useState } from "react";
-import { CheckCircle, EyeOff, Heart, MessageSquare, Trash2 } from "lucide-react";
+import { CheckCircle, EyeOff, Heart, MessageSquare, Play, Star, Trash2 } from "lucide-react";
 import type { PhotoItem } from "@/components/LiveGalleryView";
 
-type PhotoFilter = "all" | "pending" | "approved" | "hidden";
+type PhotoFilter = "all" | "pending" | "approved" | "hidden" | "favorites";
 
 interface PhotosModerationTabProps {
   slug: string;
@@ -12,6 +12,7 @@ interface PhotosModerationTabProps {
   photos: PhotoItem[];
   onPhotoStatusChange: (photoId: string, status: "approved" | "hidden") => void;
   onPhotoDeleted: (photoId: string) => void;
+  onPhotoFavoriteChange: (photoId: string, isFavorite: boolean) => void;
 }
 
 export function PhotosModerationTab({
@@ -20,6 +21,7 @@ export function PhotosModerationTab({
   photos,
   onPhotoStatusChange,
   onPhotoDeleted,
+  onPhotoFavoriteChange,
 }: PhotosModerationTabProps) {
   const [photoFilter, setPhotoFilter] = useState<PhotoFilter>("all");
   const [photoToDelete, setPhotoToDelete] = useState<PhotoItem | null>(null);
@@ -28,8 +30,28 @@ export function PhotosModerationTab({
   const pendingCount = photos.filter((p) => p.status === "pending").length;
   const approvedCount = photos.filter((p) => p.status === "approved").length;
   const hiddenCount = photos.filter((p) => p.status === "hidden").length;
+  const favoriteCount = photos.filter((p) => p.isFavorite).length;
   const displayedPhotos =
-    photoFilter === "all" ? photos : photos.filter((p) => p.status === photoFilter);
+    photoFilter === "all"
+      ? photos
+      : photoFilter === "favorites"
+      ? photos.filter((p) => p.isFavorite)
+      : photos.filter((p) => p.status === photoFilter);
+
+  const toggleFavorite = async (photo: PhotoItem) => {
+    const next = !photo.isFavorite;
+    onPhotoFavoriteChange(photo.id, next);
+    try {
+      const res = await fetch(`/api/events/${slug}/photos/${photo.id}?key=${hostKey}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ isFavorite: next }),
+      });
+      if (!res.ok) onPhotoFavoriteChange(photo.id, !next);
+    } catch {
+      onPhotoFavoriteChange(photo.id, !next);
+    }
+  };
 
   const handlePhotoStatus = async (photoId: string, newStatus: "approved" | "hidden") => {
     try {
@@ -109,7 +131,21 @@ export function PhotosModerationTab({
           >
             Ocultas ({hiddenCount})
           </button>
+          <button
+            onClick={() => setPhotoFilter("favorites")}
+            className={`shrink-0 inline-flex items-center gap-1 text-xs font-semibold px-3 py-1.5 rounded-full cursor-pointer transition-colors ${
+              photoFilter === "favorites"
+                ? "bg-[#c99a3e] text-white"
+                : "bg-[#fbf3e0] text-[#8a6418] hover:bg-[#f6e7c4]"
+            }`}
+          >
+            <Star className="w-3 h-3" />
+            Favoritas ({favoriteCount})
+          </button>
         </div>
+        <p className="text-[11px] text-gray-500 -mt-2 mb-4">
+          Marque com a estrela as fotos preferidas: elas abrem cada capítulo do Rewind da festa.
+        </p>
 
         {displayedPhotos.length === 0 ? (
           <div className="text-center py-16 bg-gray-50 rounded-3xl border border-gray-100">
@@ -123,12 +159,33 @@ export function PhotosModerationTab({
                 className="bg-white border border-gray-100 rounded-2xl overflow-hidden shadow-xs hover:shadow-md transition-all flex flex-col justify-between"
               >
                 <div className="relative aspect-square bg-gray-100">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={photo.url}
-                    alt={photo.guestName || "Foto"}
-                    className="w-full h-full object-cover"
-                  />
+                  {photo.mediaType === "video" ? (
+                    <>
+                      <video src={`${photo.url}#t=0.1`} muted playsInline preload="metadata" className="w-full h-full object-cover" />
+                      <span className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                        <Play className="w-8 h-8 text-white/90 fill-white/80 drop-shadow" />
+                      </span>
+                    </>
+                  ) : (
+                    /* eslint-disable-next-line @next/next/no-img-element */
+                    <img
+                      src={photo.url}
+                      alt={photo.guestName || "Foto"}
+                      className="w-full h-full object-cover"
+                    />
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => toggleFavorite(photo)}
+                    aria-pressed={Boolean(photo.isFavorite)}
+                    aria-label={photo.isFavorite ? "Tirar dos favoritos" : "Marcar como favorita"}
+                    title={photo.isFavorite ? "Tirar dos favoritos" : "Favorita para o Rewind"}
+                    className={`absolute top-1.5 right-1.5 w-9 h-9 rounded-full flex items-center justify-center backdrop-blur-xs transition-all cursor-pointer active:scale-90 ${
+                      photo.isFavorite ? "bg-[#c99a3e] text-white shadow-md" : "bg-black/35 text-white/90 hover:bg-black/55"
+                    }`}
+                  >
+                    <Star className={`w-4 h-4 ${photo.isFavorite ? "fill-white" : ""}`} />
+                  </button>
                   <span
                     className={`absolute top-2 left-2 text-[11px] px-2 py-0.5 rounded-full font-semibold uppercase backdrop-blur-xs ${
                       photo.status === "approved"

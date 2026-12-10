@@ -22,19 +22,33 @@ export async function PATCH(
       return NextResponse.json({ error: "Não autorizado" }, { status: 401 });
     }
 
-    const body = await request.json();
-    const { status } = body;
+    const body = await request.json().catch(() => ({}));
+    const { status, isFavorite } = body;
+    const changes: { status?: "approved" | "hidden" | "pending"; isFavorite?: boolean } = {};
 
-    if (!["approved", "hidden", "pending"].includes(status)) {
-      return NextResponse.json({ error: "Estado inválido" }, { status: 400 });
+    if (status !== undefined) {
+      if (!["approved", "hidden", "pending"].includes(status)) {
+        return NextResponse.json({ error: "Estado inválido" }, { status: 400 });
+      }
+      changes.status = status;
+    }
+    // The Hosts' picks for the Rewind
+    if (isFavorite !== undefined) {
+      if (typeof isFavorite !== "boolean") {
+        return NextResponse.json({ error: "Favorito inválido" }, { status: 400 });
+      }
+      changes.isFavorite = isFavorite;
+    }
+    if (Object.keys(changes).length === 0) {
+      return NextResponse.json({ error: "Nada para atualizar" }, { status: 400 });
     }
 
     await db
       .update(photos)
-      .set({ status })
+      .set(changes)
       .where(and(eq(photos.id, photoId), eq(photos.eventId, event.id)));
 
-    return NextResponse.json({ success: true, photoId, status });
+    return NextResponse.json({ success: true, photoId, ...changes });
   } catch (error) {
     console.error("Error updating photo status:", error);
     return NextResponse.json({ error: "Erro ao atualizar estado da foto" }, { status: 500 });

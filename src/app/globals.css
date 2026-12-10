@@ -193,3 +193,25 @@ h1, h2, h3, h4, .font-serif, .font-heading {
 .animate-filter-flash {
   animation: filter-flash 0.9s ease-out forwards;
 }
+
+/* Rewind: slow push-in on photos and staggered rise for titles */
+@keyframes rewind-kenburns {
+  from { transform: scale(1); }
+  to { transform: scale(1.07); }
+}
+.animate-rewind-kenburns {
+  animation: rewind-kenburns 7s ease-out forwards;
+}
+@keyframes rewind-rise {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.animate-rewind-rise {
+  animation: rewind-rise 0.7s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .animate-rewind-kenburns,
+  .animate-rewind-rise {
+    animation: none;
+  }
+}
