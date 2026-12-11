@@ -3,6 +3,7 @@
 import React from "react";
 import Link from "next/link";
 import { MonogramLogo } from "@/components/MonogramLogo";
+import { MadeByCredit } from "@/components/MadeByCredit";
 import { Printer, ArrowLeft, Heart, MessageSquare, Video, Sparkles } from "lucide-react";
 
 export interface GuestbookEntry {
@@ -235,9 +236,7 @@ export function GuestbookClient({
           </div>
           <p className="font-serif text-lg text-[#5a6248]">Com amor e gratidão,</p>
           <p className="font-serif text-xl font-medium text-marsala-ink mt-1">{eventTitle}</p>
-          <p className="text-xs text-sage-ink mt-2">
-            Registrado com carinho através do Photo Party
-          </p>
+          <MadeByCredit className="mt-3" />
         </footer>
       </main>
     </div>

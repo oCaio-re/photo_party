@@ -21,6 +21,7 @@ import { useGalleryPhotos } from "@/hooks/useGalleryPhotos";
 import type { GalleryFacets } from "@/lib/photo-queries";
 import { useGuestIdentity } from "@/hooks/useGuestIdentity";
 import { WeddingMomentConfig, DEFAULT_WEDDING_MOMENTS } from "@/lib/moments";
+import { MadeByCredit } from "@/components/MadeByCredit";
 
 export interface PhotoItem {
   id: string;
@@ -629,7 +630,7 @@ export function LiveGalleryView({
               </p>
             )}
             {/* The developer's signature, for whoever scrolls to the very end */}
-            {!hasMore && <p className="mt-5 text-[11px] text-gray-400 italic">feito à mão pelo noivo ♡ Caio</p>}
+            {!hasMore && <MadeByCredit className="mt-5" />}
           </div>
         </div>
       )}

@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link";
 import { ArrowLeft, ChevronDown, Download, Heart, Images, Play, Sparkles } from "lucide-react";
 import { MonogramLogo } from "@/components/MonogramLogo";
+import { MadeByCredit } from "@/components/MadeByCredit";
 import { guestHeaders, useGuestIdentity } from "@/hooks/useGuestIdentity";
 import type { RewindChapter, RewindData, RewindPhoto } from "@/lib/rewind";
 import { RewindStories, type StorySegment } from "./RewindStories";
@@ -114,6 +115,7 @@ export function RewindClient({ slug, title, data, isPreview }: RewindClientProps
         </div>
         <p className="font-serif text-lg text-[#5a6248]">Com amor e gratidão,</p>
         <p className="font-serif text-2xl font-medium text-marsala-ink mt-1">{title}</p>
+        <MadeByCredit className="mt-4" />
         <Link href={`/e/${slug}`} className="inline-flex items-center gap-1.5 text-xs text-sage-ink mt-6 hover:text-marsala-ink">
           <ArrowLeft className="w-3.5 h-3.5" /> Voltar para a galeria ao vivo
         </Link>

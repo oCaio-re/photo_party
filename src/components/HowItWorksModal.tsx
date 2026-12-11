@@ -14,6 +14,7 @@ import {
   PartyPopper,
 } from "lucide-react";
 import { MonogramLogo } from "@/components/MonogramLogo";
+import { MadeByCredit } from "@/components/MadeByCredit";
 
 export function openHowItWorksGuide() {
   if (typeof window !== "undefined") {
@@ -278,6 +279,7 @@ export function HowItWorksModal({
                   <PartyPopper className="w-5 h-5 text-[#ebca90]" />
                   <span>Entendi, vamos comemorar!</span>
                 </button>
+                <MadeByCredit className="text-center mt-3" />
               </div>
             </div>
           </div>

@@ -6,6 +6,7 @@ import { eq, and, asc } from "drizzle-orm";
 import { getStorageProvider } from "@/lib/storage";
 import { ZipArchive } from "archiver";
 import { PassThrough, Readable } from "stream";
+import { MADE_BY_TEXT } from "@/components/MadeByCredit";
 
 // Large bundles stream for a while; allow the longest duration the plan permits
 export const maxDuration = 300;
@@ -135,7 +136,7 @@ export async function GET(
             "As fotos e vídeos foram enviados pelos convidados durante a festa,",
             "pelo QR Code de cada mesa. As fotos estão nas versões originais, sem os filtros.",
             "",
-            "App feito à mão pelo noivo, Caio Oliveira, para o nosso casamento. ♡",
+            MADE_BY_TEXT,
             "",
           ].join("\n"),
           { name: "LEIA-ME.txt" }

@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Download, Heart, Pause, Play, RotateCcw, Volume2, VolumeX, X } from "lucide-react";
 import type { RewindChapter, RewindPhoto } from "@/lib/rewind";
 import { downloadMedia } from "./download";
+import { MadeByCredit } from "@/components/MadeByCredit";
 
 export type StorySegment =
   | { kind: "title"; chapter: RewindChapter; chapterNumber: number }
@@ -457,6 +458,7 @@ function EndScene({
           Fechar
         </button>
       </div>
+      <MadeByCredit tone="dark" className="absolute bottom-[max(env(safe-area-inset-bottom),1.5rem)]" />
     </div>
   );
 }

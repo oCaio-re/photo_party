@@ -1,5 +1,6 @@
 "use client";
 
+import { MadeByCredit } from "@/components/MadeByCredit";
 import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { MonogramLogo } from "@/components/MonogramLogo";
 import {
@@ -615,6 +616,7 @@ export function SlideshowClient({
           <p className="text-[10px] text-[#5a6248] mt-1 leading-snug">
             Aponte a câmera para aparecer aqui na tela
           </p>
+          <MadeByCredit className="mt-2 !text-[10px]" />
         </div>
       </div>
     </div>

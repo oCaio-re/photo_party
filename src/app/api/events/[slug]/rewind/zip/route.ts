@@ -7,6 +7,7 @@ import { events, photos, tables } from "@/db/schema";
 import { getStorageProvider } from "@/lib/storage";
 import { parseMomentsConfig } from "@/lib/moments";
 import { chapterOfMoment } from "@/lib/rewind";
+import { MADE_BY_TEXT } from "@/components/MadeByCredit";
 
 export const maxDuration = 300;
 
@@ -73,6 +74,18 @@ export async function GET(request: NextRequest, context: { params: Promise<{ slu
           }
           index++;
         }
+        archive.append(
+          [
+            `${event.title} · ${chapterName}`,
+            "",
+            "Fotos e vídeos enviados pelos convidados durante a festa, pelo QR Code de cada mesa.",
+            "Obrigado por celebrar com a gente!",
+            "",
+            MADE_BY_TEXT,
+            "",
+          ].join("\n"),
+          { name: `${folder}/LEIA-ME.txt` }
+        );
         await archive.finalize();
       } catch (e) {
         passThrough.destroy(e as Error);
